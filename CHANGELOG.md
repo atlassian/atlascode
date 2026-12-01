@@ -2,6 +2,10 @@
 
 ## What's new in 4.0.33
 
+### Improvements
+
+- **RovoDev**: Updated Rovo Dev version to 202611.30.1b1
+
 ### Security
 
 - Upgraded `dompurify` to 3.4.17 to fix multiple XSS sanitizer bypasses (critical `npm audit` advisory)
