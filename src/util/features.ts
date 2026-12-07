@@ -1,10 +1,8 @@
 export enum Features {
     EnableErrorTelemetry = 'atlascode-send-error-telemetry',
-    UseNewAuthFlow = 'atlascode-use-new-auth-flow',
     EnableAiSuggestions = 'atlascode-enable-ai-suggestions-new',
     AtlaskitEditor = 'atlascode-use-new-atlaskit-editor',
     CreateWorkItemWebviewV2 = 'atlascode-create-work-item-webview-test',
-    RovoDevLspEnabled = 'atlascode-enable-rovodev-lsp',
     SentryLogging = 'atlascode-sentry-logging',
     RequireDedicatedRovoDevAuth = 'atlascode-require-dedicated-rovodev-auth',
 }
