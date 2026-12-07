@@ -4,8 +4,7 @@
 
 ### Improvements
 
-- **Notifications**: Removed the `atlascode-atlassian-notifications-v2` feature gate; Atlassian notifications are now always on.
-- **RovoDev**: Removed the `atlascode-rovodev-entitlement-notification` feature gate; the Rovo Dev entitlement notification is no longer gated.
+- Code cleanup
 
 ## What's new in 4.0.33
 
