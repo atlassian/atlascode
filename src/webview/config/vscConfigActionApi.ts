@@ -22,7 +22,7 @@ import {
     SiteInfo,
 } from '../../atlclients/authInfo';
 import { configuration, IConfig, JQLEntry } from '../../config/configuration';
-import { Commands, ExtensionId } from '../../constants';
+import { Commands } from '../../constants';
 import { Container } from '../../container';
 import { getFeedbackUser } from '../../feedback/feedbackUser';
 import { AnalyticsApi } from '../../lib/analyticsApi';
@@ -348,11 +348,6 @@ export class VSCConfigActionApi implements ConfigActionApi {
 
     public viewPullRequest(): void {
         Container.explorerFocusManager.fireEvent(FocusEventActions.VIEWPULLREQUEST, true);
-    }
-
-    public async openNativeSettings(): Promise<void> {
-        await commands.executeCommand('workbench.action.openSettings', `@ext:${ExtensionId}`);
-        this._analyticsApi.fireOpenSettingsButtonEvent('advancedConfigsPanel');
     }
 
     private openWorkspaceSettingsJson(rootPath: string) {
