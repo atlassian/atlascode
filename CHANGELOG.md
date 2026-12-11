@@ -5,6 +5,7 @@
 ### Improvements
 
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
+- **Jira**: Rovo Dev issue suggestions when creating a work item from a TODO no longer depend on a remote feature flag. They are always available, and still controlled by the `atlascode.issueSuggestion.enabled` setting.
 
 ## What's new in 4.0.34
 

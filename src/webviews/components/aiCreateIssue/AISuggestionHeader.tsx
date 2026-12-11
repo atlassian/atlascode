@@ -11,7 +11,6 @@ interface VsCodeApi {
 const AISuggestionHeader: React.FC<{
     vscodeApi: VsCodeApi;
 }> = ({ vscodeApi }) => {
-    const [isFeatureFlagEnabled, setIsFeatureFlagEnabled] = useState(false);
     const [suggestionSettings, setSuggestionSettings] = useState<IssueSuggestionSettings>({
         isAvailable: false,
         isEnabled: false,
@@ -80,13 +79,10 @@ const AISuggestionHeader: React.FC<{
         if (message.type === 'updateAiSettings') {
             setSuggestionSettings(message.newState);
             setTodoData(message.todoData);
-        } else if (message.type === 'updateFeatureFlag') {
-            console.log('updateFeatureFlag', message.value);
-            setIsFeatureFlagEnabled(message.value);
         }
     });
 
-    if (!todoData || !isFeatureFlagEnabled) {
+    if (!todoData) {
         return <></>;
     }
 

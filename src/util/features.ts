@@ -1,6 +1,5 @@
 export enum Features {
     EnableErrorTelemetry = 'atlascode-send-error-telemetry',
-    EnableAiSuggestions = 'atlascode-enable-ai-suggestions-new',
     AtlaskitEditor = 'atlascode-use-new-atlaskit-editor',
     CreateWorkItemWebviewV2 = 'atlascode-create-work-item-webview-test',
     SentryLogging = 'atlascode-sentry-logging',
