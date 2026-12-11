@@ -7,7 +7,7 @@ import { Uri } from 'vscode';
 
 import * as issuesForJQL from '../../../jira/issuesForJql';
 import { Logger } from '../../../logger';
-import { executeJqlQuery, JiraIssueNode, TreeViewIssue } from './utils';
+import { buildIssueTree, executeJqlQuery, JiraIssueNode, TreeViewIssue } from './utils';
 
 jest.mock('../../../container', () => ({
     Container: {
@@ -16,6 +16,9 @@ jest.mock('../../../container', () => ({
                 expansionCastTo<DetailedSiteInfo>({ id: 'siteDetailsId', baseLinkUrl: '/siteDetails/' }),
         },
     },
+}));
+jest.mock('../../../jira/fetchIssue', () => ({
+    fetchMinimalIssue: (key: string) => Promise.reject(new Error(`no access to ${key}`)),
 }));
 jest.mock('../../../jira/issuesForJql', () => ({
     issuesForJQL: () => Promise.resolve([]),
@@ -233,5 +236,21 @@ describe('utils', () => {
 
             expect(jiraIssueNode1.id).not.toEqual(jiraIssueNode2.id);
         });
+    });
+});
+
+describe('buildIssueTree', () => {
+    it('keeps an issue at the top level when its parent cannot be fetched', async () => {
+        const issue = forceCastTo<TreeViewIssue>({
+            key: 'AXON-1',
+            parentKey: 'EPIC-1',
+            siteDetails: { id: 'siteDetailsId' },
+            children: [],
+        });
+
+        const roots = await buildIssueTree([issue], { id: 'source' });
+
+        expect(roots.map((r) => r.key)).toEqual(['AXON-1']);
+        expect(Logger.warn).toHaveBeenCalled();
     });
 });

@@ -5,6 +5,7 @@ import { DetailedSiteInfo, ProductJira } from '../../../atlclients/authInfo';
 import { JQLEntry } from '../../../config/model';
 import { Commands } from '../../../constants';
 import { Container } from '../../../container';
+import { fetchMinimalIssue } from '../../../jira/fetchIssue';
 import { issuesForJQL } from '../../../jira/issuesForJql';
 import { Logger } from '../../../logger';
 import { AbstractBaseNode } from '../../../views/nodes/abstractBaseNode';
@@ -67,6 +68,67 @@ export async function executeJqlQuery(jqlEntry: JQLEntry): Promise<TreeViewIssue
     }
 
     return [];
+}
+
+// On team-managed (next-gen) projects epics are parents of issues and parentKey points to them. On company-managed
+// (classic) projects an issue's parentKey doesn't point to its epic, but its epicLink does. In both cases parentKey
+// points to the parent task for sub-tasks. Since they're disjoint we can just take both and treat them the same.
+function parentKeyOf(issue: TreeViewIssue): string | undefined {
+    return issue.parentKey || issue.epicLink || undefined;
+}
+
+function isSameIssue(issue: TreeViewIssue, key: string, siteId: string): boolean {
+    return issue.key === key && issue.siteDetails.id === siteId;
+}
+
+async function fetchMissingParents(issues: TreeViewIssue[], parentSource: { id: string }): Promise<TreeViewIssue[]> {
+    const missing = new Map<string, { key: string; site: DetailedSiteInfo }>();
+    for (const issue of issues) {
+        for (const key of [issue.parentKey, issue.epicLink]) {
+            if (key && !issues.some((i) => isSameIssue(i, key, issue.siteDetails.id))) {
+                missing.set(`${issue.siteDetails.id}/${key}`, { key, site: issue.siteDetails });
+            }
+        }
+    }
+
+    const fetched = await Promise.all(
+        Array.from(missing.values()).map(async ({ key, site }): Promise<TreeViewIssue | undefined> => {
+            try {
+                const parent = await fetchMinimalIssue(key, site);
+                return { ...parent, source: parentSource, children: [] };
+            } catch (e) {
+                Logger.warn('Failed to fetch parent issue', key, e instanceof Error ? e.message : String(e));
+                return undefined;
+            }
+        }),
+    );
+    return fetched.filter((x): x is TreeViewIssue => !!x);
+}
+
+/**
+ * Nests issues under their parents (sub-tasks under tasks, tasks under epics) and returns the top-level issues.
+ * Parents and grandparents missing from `issues` are fetched, so that a path can be drawn from a sub-task to its
+ * epic; they get `parentSource` as their source. An issue whose parent can't be fetched stays at the top level.
+ * The issues passed in are not modified.
+ */
+export async function buildIssueTree(issues: TreeViewIssue[], parentSource: { id: string }): Promise<TreeViewIssue[]> {
+    const copies: TreeViewIssue[] = issues.map((i) => ({ ...i, children: [] }));
+    const parents = await fetchMissingParents(copies, parentSource);
+    // If an issue is a sub-task, a second call is needed to get its parent's epic.
+    const grandparents = await fetchMissingParents([...copies, ...parents], parentSource);
+    const all = [...copies, ...parents, ...grandparents];
+
+    const roots: TreeViewIssue[] = [];
+    for (const issue of all) {
+        const parentKey = parentKeyOf(issue);
+        const parent = parentKey ? all.find((i) => isSameIssue(i, parentKey, issue.siteDetails.id)) : undefined;
+        if (parent) {
+            parent.children.push(issue);
+        } else {
+            roots.push(issue);
+        }
+    }
+    return roots;
 }
 
 export function getJiraIssueUri(issue: MinimalIssue<DetailedSiteInfo>): Uri {

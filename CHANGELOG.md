@@ -24,6 +24,7 @@
 
 ### Bug Fixes
 
+- **Jira**: The "Assigned Jira work items" panel now respects the "Group issues by epic" setting, nesting tasks under their epic and sub-tasks under their parent like the custom JQL filters panel already did. This also makes grouping work for team-managed projects, whose epics are linked through the parent field. An issue whose parent can't be fetched is now shown at the top level instead of disappearing.
 - **Bitbucket**: The background "new pull request" notification check no longer exhausts the Bitbucket Cloud per-user rate limit (which also breaks the Bitbucket website for that user). It now stops polling for the rest of a refresh cycle once Bitbucket returns a rate-limit error, and is skipped for workspaces with more than 10 Bitbucket repositories.
 
 ### Internal
