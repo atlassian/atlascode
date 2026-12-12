@@ -6,7 +6,7 @@ import { VSCodeStyles } from './styles';
 const body = document.body;
 
 export const createVSCodeTheme = (vscStyles: VSCodeStyles): any => {
-    const isDark: boolean = body.getAttribute('class') === 'vscode-dark';
+    const isDark: boolean = body.classList.contains('vscode-dark');
     const isHighContrast: boolean = body.classList.contains('vscode-high-contrast');
 
     // Colors that don't appear in vscode-high-contrast
