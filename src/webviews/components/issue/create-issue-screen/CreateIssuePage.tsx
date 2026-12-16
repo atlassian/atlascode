@@ -50,6 +50,9 @@ const emptyState: ViewState = {
 
 const fallbackTimerDuration = 5000; // 5 seconds
 
+/** The fields an AI issue suggestion fills (`CreateIssueWebview.generateAndApplyIssueSuggestion`). */
+const issueSuggestionFieldKeys = ['summary', 'description'];
+
 const getFaviconUrl = (siteData: any): string | null => {
     if (siteData?.baseLinkUrl) {
         return `${siteData.baseLinkUrl}/favicon.ico`;
@@ -113,6 +116,11 @@ export default class CreateIssuePage extends AbstractIssueEditorPage<Emit, Accep
     private attachingInProgress = false;
     private initialFieldValues: FieldValues = {};
     private suggestionFallbackTimer: NodeJS.Timeout | null = null;
+    /**
+     * Fields the user edited since the current suggestion request started. Set only while the Alta suggestions
+     * gate is on (the extension then sends `issueSuggestionRequestStarted`); undefined otherwise.
+     */
+    private fieldsEditedSinceSuggestionRequest: Set<string> | undefined;
     private formRef = React.createRef<HTMLFormElement>();
 
     getProjectKey(): string {
@@ -156,9 +164,16 @@ export default class CreateIssuePage extends AbstractIssueEditorPage<Emit, Accep
                     });
                     break;
                 }
+                case 'issueSuggestionRequestStarted': {
+                    // Sent only while the Alta suggestions gate is on.
+                    handled = true;
+                    this.fieldsEditedSinceSuggestionRequest = new Set();
+                    break;
+                }
                 case 'update': {
                     handled = true;
-                    const issueData = e as CreateIssueData;
+                    // `isIssueSuggestion` marks a suggestion's answer; it's sent only while the Alta gate is on.
+                    const { isIssueSuggestion, ...issueData } = e as CreateIssueData & { isIssueSuggestion?: boolean };
                     const { fieldValues } = issueData;
 
                     if (fieldValues) {
@@ -179,9 +194,24 @@ export default class CreateIssuePage extends AbstractIssueEditorPage<Emit, Accep
                     }
 
                     // Merge new field values over existing to avoid losing values
-                    const mergedFieldValues = fieldValues
+                    let mergedFieldValues = fieldValues
                         ? { ...this.state.fieldValues, ...fieldValues }
                         : this.state.fieldValues;
+
+                    // A suggestion's update carries the extension's cached value of every field, which can be older
+                    // than the form, so it changes only the Summary and Description. It can also arrive after the 5 s
+                    // fallback timer has re-enabled the fields, so it keeps either one the user edited since the
+                    // request started, rather than overwriting it.
+                    if (isIssueSuggestion && fieldValues) {
+                        const editedFields = this.fieldsEditedSinceSuggestionRequest;
+                        mergedFieldValues = { ...this.state.fieldValues };
+                        issueSuggestionFieldKeys.forEach((key) => {
+                            if (key in fieldValues && !editedFields?.has(key)) {
+                                mergedFieldValues[key] = fieldValues[key];
+                            }
+                        });
+                        this.fieldsEditedSinceSuggestionRequest = undefined;
+                    }
                     const mergedIssueData: CreateIssueData = {
                         ...issueData,
                         fieldValues: mergedFieldValues,
@@ -406,6 +436,9 @@ export default class CreateIssuePage extends AbstractIssueEditorPage<Emit, Accep
     };
 
     protected override handleInlineEdit = async (field: FieldUI, newValue: any) => {
+        // Only while the Alta suggestions gate is on: remember the edit, so a late suggestion doesn't overwrite it.
+        this.fieldsEditedSinceSuggestionRequest?.add(field.key.split('.')[0]);
+
         let typedVal = newValue;
         let fieldkey = field.key;
 

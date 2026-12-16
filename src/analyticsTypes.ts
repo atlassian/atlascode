@@ -74,6 +74,15 @@ export type FeedbackSentEvent = {
 };
 
 /**
+ * Added to the `issueSuggestion` events only while the `atlascode-enable-ai-suggestions-alta` gate is on,
+ * so dashboards can split Alta from convo-ai during the rollout. Gate-off events don't carry them.
+ */
+export type IssueSuggestionBackendAttributes = {
+    /** The service that answered or failed. With the gate on, only Alta is called. */
+    backend: 'alta';
+};
+
+/**
  * Source values for tracking where the Create Jira Issue page was opened from
  */
 export type CreateIssueSource =

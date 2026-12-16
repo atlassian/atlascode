@@ -60,6 +60,7 @@ import {
     CreatePRAttributes,
     CreatePRButtonClickedEventAttributes,
     FeedbackSentEvent,
+    IssueSuggestionBackendAttributes,
     UIErrorInfo,
 } from './analyticsTypes';
 import { DetailedSiteInfo, Product, SiteInfo } from './atlclients/authInfo';
@@ -387,13 +388,16 @@ export class VSCAnalyticsApi implements AnalyticsApi {
         });
     }
 
-    async fireIssueSuggestionGeneratedEvent() {
-        const event = await issueSuggestionGeneratedEvent();
+    async fireIssueSuggestionGeneratedEvent(backendAttributes?: IssueSuggestionBackendAttributes) {
+        const event = await issueSuggestionGeneratedEvent(backendAttributes);
         this._analyticsClient.sendTrackEvent(event);
     }
 
-    async fireIssueSuggestionFailedEvent({ error }: { error: string }) {
-        const event = await issueSuggestionFailedEvent(error);
+    async fireIssueSuggestionFailedEvent(
+        { error }: { error: string },
+        backendAttributes?: IssueSuggestionBackendAttributes,
+    ) {
+        const event = await issueSuggestionFailedEvent(error, backendAttributes);
         this._analyticsClient.sendTrackEvent(event);
     }
 

@@ -6,6 +6,7 @@ import {
     CreatePRAttributes,
     CreatePRButtonClickedEventAttributes,
     FeedbackSentEvent,
+    IssueSuggestionBackendAttributes,
     UIErrorInfo,
 } from '../analyticsTypes';
 import { DetailedSiteInfo, Product, SiteInfo } from '../atlclients/authInfo';
@@ -75,8 +76,11 @@ export interface AnalyticsApi {
     fireApiTokenNudgeClickedEvent({ source }: { source: string }): Promise<void>;
 
     // Issue Suggestions
-    fireIssueSuggestionGeneratedEvent(): Promise<void>;
-    fireIssueSuggestionFailedEvent(attributes: { error: string }): Promise<void>;
+    fireIssueSuggestionGeneratedEvent(backendAttributes?: IssueSuggestionBackendAttributes): Promise<void>;
+    fireIssueSuggestionFailedEvent(
+        attributes: { error: string },
+        backendAttributes?: IssueSuggestionBackendAttributes,
+    ): Promise<void>;
     fireIssueSuggestionSettingsChangeEvent(newSettings: IssueSuggestionSettings): Promise<void>;
 
     fireApiTokenRetainedEvent(): Promise<void>;

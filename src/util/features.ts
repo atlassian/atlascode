@@ -1,5 +1,7 @@
 export enum Features {
     EnableErrorTelemetry = 'atlascode-send-error-telemetry',
+    /** Issue suggestions come only from the Alta workflow `jira.issue-create-from-code`, with no convo-ai fallback. */
+    EnableAiSuggestionsAlta = 'atlascode-enable-ai-suggestions-alta',
     AtlaskitEditor = 'atlascode-use-new-atlaskit-editor',
     CreateWorkItemWebviewV2 = 'atlascode-create-work-item-webview-test',
     SentryLogging = 'atlascode-sentry-logging',
