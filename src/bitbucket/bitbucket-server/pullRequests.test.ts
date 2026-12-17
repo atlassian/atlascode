@@ -12,6 +12,7 @@ const mockPost = jest.fn();
 const mockPut = jest.fn();
 const mockDelete = jest.fn();
 const mockGetRaw = jest.fn();
+const mockGetRawBytes = jest.fn();
 const mockGenerateUrl = jest.fn();
 
 jest.mock('../httpClient', () => ({
@@ -21,6 +22,7 @@ jest.mock('../httpClient', () => ({
         put: mockPut,
         delete: mockDelete,
         getRaw: mockGetRaw,
+        getRawBytes: mockGetRawBytes,
         generateUrl: mockGenerateUrl,
     })),
 }));
@@ -784,20 +786,20 @@ describe('ServerPullRequestApi', () => {
     describe('getFileContent', () => {
         it('should fetch file content', async () => {
             const mockResponse = {
-                data: 'file content',
+                data: Buffer.from('file content'),
             };
 
-            mockGetRaw.mockResolvedValue(mockResponse);
+            mockGetRawBytes.mockResolvedValue(mockResponse);
 
             const result = await api.getFileContent(mockSite, 'abc123', 'src/file.ts');
 
-            expect(mockGetRaw).toHaveBeenCalledWith(
+            expect(mockGetRawBytes).toHaveBeenCalledWith(
                 '/rest/api/1.0/projects/testproject/repos/testrepo/raw/src/file.ts',
                 {
                     at: 'abc123',
                 },
             );
-            expect(result).toBe('file content');
+            expect(result).toBe(mockResponse.data);
         });
     });
 
