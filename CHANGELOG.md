@@ -7,6 +7,10 @@
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
 - **Jira**: Removed the `atlascode-enable-ai-suggestions-new` feature gate. AI work item suggestions in the Create Work Item view are now controlled only by the `atlascode.issueSuggestion.enabled` setting and site availability.
 
+### Bug Fixes
+
+- **Authentication**: A 403 from a single resource no longer marks the whole site's credentials as invalid. For example, when the pull request explorer looks up a related Jira issue you don't have permission to see, Jira keeps working. Credentials are still marked invalid on a 401, or on a 403 where the server says authentication was denied (such as a CAPTCHA challenge on Data Center). ([#1982](https://github.com/atlassian/atlascode/issues/1982))
+
 ## What's new in 4.0.34
 
 ### Improvements
