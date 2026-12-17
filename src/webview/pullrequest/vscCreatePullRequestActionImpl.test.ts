@@ -466,32 +466,54 @@ describe('VSCCreatePullRequestActionApi', () => {
     });
 
     describe('fetchDescriptionTemplate', () => {
+        const templatePath = '.bitbucket/pull_request_template.md';
+        const found = { code: 0, stdout: `${templatePath}\n`, stderr: '' };
+        const missing = { code: 0, stdout: '', stderr: '' };
+
         it('should read the template from the source branch commit', async () => {
-            mockShell.exec.mockResolvedValue({ code: 0, stdout: '## Summary\n\n{{commit_messages}}\n', stderr: '' });
+            mockShell.exec
+                .mockResolvedValueOnce(found)
+                .mockResolvedValueOnce({ code: 0, stdout: '## Summary\n\n{{commit_messages}}\n', stderr: '' });
 
             const result = await api.fetchDescriptionTemplate(mockWorkspaceRepo, {
                 name: 'feature/branch',
                 commit: 'abc123',
             } as Branch);
 
-            expect(mockShell.exec).toHaveBeenCalledWith('git', 'show', 'abc123:.bitbucket/pull_request_template.md');
+            expect(mockShell.exec).toHaveBeenNthCalledWith(
+                1,
+                'git',
+                'ls-tree',
+                '--name-only',
+                'abc123',
+                '--',
+                templatePath,
+            );
+            expect(mockShell.exec).toHaveBeenNthCalledWith(2, 'git', 'show', `abc123:${templatePath}`);
             expect(result).toBe('## Summary\n\n{{commit_messages}}\n');
         });
 
         it('should fall back to the branch name when the commit is unknown', async () => {
-            mockShell.exec.mockResolvedValue({ code: 0, stdout: 'template', stderr: '' });
+            mockShell.exec
+                .mockResolvedValueOnce(found)
+                .mockResolvedValueOnce({ code: 0, stdout: 'template', stderr: '' });
 
             await api.fetchDescriptionTemplate(mockWorkspaceRepo, { name: 'feature/branch' } as Branch);
 
-            expect(mockShell.exec).toHaveBeenCalledWith(
+            expect(mockShell.exec).toHaveBeenNthCalledWith(
+                1,
                 'git',
-                'show',
-                'feature/branch:.bitbucket/pull_request_template.md',
+                'ls-tree',
+                '--name-only',
+                'feature/branch',
+                '--',
+                templatePath,
             );
+            expect(mockShell.exec).toHaveBeenNthCalledWith(2, 'git', 'show', `feature/branch:${templatePath}`);
         });
 
-        it('should return undefined when the source branch has no template', async () => {
-            mockShell.exec.mockResolvedValue({ code: 128, stdout: '', stderr: 'fatal: path does not exist' });
+        it('should return undefined without reading when the source branch has no template', async () => {
+            mockShell.exec.mockResolvedValueOnce(missing);
 
             const result = await api.fetchDescriptionTemplate(mockWorkspaceRepo, {
                 name: 'feature/branch',
@@ -499,6 +521,29 @@ describe('VSCCreatePullRequestActionApi', () => {
             } as Branch);
 
             expect(result).toBeUndefined();
+            expect(mockShell.exec).toHaveBeenCalledTimes(1);
+        });
+
+        it('should throw when git cannot resolve the ref', async () => {
+            mockShell.exec.mockResolvedValueOnce({
+                code: 128,
+                stdout: '',
+                stderr: 'fatal: Not a valid object name abc123\n',
+            });
+
+            await expect(
+                api.fetchDescriptionTemplate(mockWorkspaceRepo, { name: 'feature/branch', commit: 'abc123' } as Branch),
+            ).rejects.toThrow('Not a valid object name abc123');
+        });
+
+        it('should throw when reading an existing template fails', async () => {
+            mockShell.exec
+                .mockResolvedValueOnce(found)
+                .mockResolvedValueOnce({ code: 128, stdout: '', stderr: 'fatal: bad object\n' });
+
+            await expect(
+                api.fetchDescriptionTemplate(mockWorkspaceRepo, { name: 'feature/branch', commit: 'abc123' } as Branch),
+            ).rejects.toThrow('fatal: bad object');
         });
 
         it('should return undefined without running git when the branch has no ref', async () => {
