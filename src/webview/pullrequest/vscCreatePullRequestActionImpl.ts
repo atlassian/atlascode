@@ -20,6 +20,9 @@ import { Shell } from '../../util/shell';
 import { FileDiffQueryParams } from '../../views/pullrequest/diffViewHelper';
 import { PullRequestNodeDataProvider } from '../../views/pullRequestNodeDataProvider';
 
+/** Path Bitbucket reads pull request description templates from, relative to the repo root */
+export const PULL_REQUEST_TEMPLATE_PATH = '.bitbucket/pull_request_template.md';
+
 export class VSCCreatePullRequestActionApi implements CreatePullRequestActionApi {
     constructor(private cancellationManager: CancellationManager) {}
 
@@ -157,6 +160,26 @@ export class VSCCreatePullRequestActionApi implements CreatePullRequestActionApi
         const fileDiffs = await this.generateDiff(wsRepo, destinationBranch, sourceBranch);
 
         return [commits, fileDiffs];
+    }
+
+    /**
+     * Reads the pull request description template from the source branch, mirroring Bitbucket's
+     * `.bitbucket/pull_request_template.md` support. Returns `undefined` if the branch has no template.
+     */
+    async fetchDescriptionTemplate(wsRepo: WorkspaceRepo, sourceBranch: Branch): Promise<string | undefined> {
+        const ref = sourceBranch.commit || sourceBranch.name;
+        if (!ref) {
+            return undefined;
+        }
+
+        const shell = new Shell(Uri.parse(wsRepo.rootUri).fsPath);
+        const result = await shell.exec('git', 'show', `${ref}:${PULL_REQUEST_TEMPLATE_PATH}`);
+        if (result.code !== 0) {
+            // file doesn't exist on the source branch
+            return undefined;
+        }
+
+        return result.stdout.length > 0 ? result.stdout : undefined;
     }
 
     commitFormat = '%H%n%aN%n%aE%n%at%n%ct%n%P%n%B';

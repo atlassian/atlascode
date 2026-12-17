@@ -227,6 +227,7 @@ describe('VSCCreatePullRequestActionApi', () => {
         } as any;
 
         mockShell = {
+            exec: jest.fn(),
             output: jest.fn(),
             lines: jest.fn(),
         } as any;
@@ -461,6 +462,50 @@ describe('VSCCreatePullRequestActionApi', () => {
 
             expect(result[0]).toEqual([]);
             expect(result[1]).toEqual([]);
+        });
+    });
+
+    describe('fetchDescriptionTemplate', () => {
+        it('should read the template from the source branch commit', async () => {
+            mockShell.exec.mockResolvedValue({ code: 0, stdout: '## Summary\n\n{{commit_messages}}\n', stderr: '' });
+
+            const result = await api.fetchDescriptionTemplate(mockWorkspaceRepo, {
+                name: 'feature/branch',
+                commit: 'abc123',
+            } as Branch);
+
+            expect(mockShell.exec).toHaveBeenCalledWith('git', 'show', 'abc123:.bitbucket/pull_request_template.md');
+            expect(result).toBe('## Summary\n\n{{commit_messages}}\n');
+        });
+
+        it('should fall back to the branch name when the commit is unknown', async () => {
+            mockShell.exec.mockResolvedValue({ code: 0, stdout: 'template', stderr: '' });
+
+            await api.fetchDescriptionTemplate(mockWorkspaceRepo, { name: 'feature/branch' } as Branch);
+
+            expect(mockShell.exec).toHaveBeenCalledWith(
+                'git',
+                'show',
+                'feature/branch:.bitbucket/pull_request_template.md',
+            );
+        });
+
+        it('should return undefined when the source branch has no template', async () => {
+            mockShell.exec.mockResolvedValue({ code: 128, stdout: '', stderr: 'fatal: path does not exist' });
+
+            const result = await api.fetchDescriptionTemplate(mockWorkspaceRepo, {
+                name: 'feature/branch',
+                commit: 'abc123',
+            } as Branch);
+
+            expect(result).toBeUndefined();
+        });
+
+        it('should return undefined without running git when the branch has no ref', async () => {
+            const result = await api.fetchDescriptionTemplate(mockWorkspaceRepo, {} as Branch);
+
+            expect(result).toBeUndefined();
+            expect(mockShell.exec).not.toHaveBeenCalled();
         });
     });
 
