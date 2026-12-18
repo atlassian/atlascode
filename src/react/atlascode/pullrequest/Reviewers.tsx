@@ -2,7 +2,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
 import { AvatarGroup } from '@mui/lab';
 import { Avatar, Badge, Box, CircularProgress, Grid, IconButton, Tooltip, Typography } from '@mui/material';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { BitbucketSite, Reviewer, User } from '../../../bitbucket/model';
 import StoppedIcon from '../icons/StoppedIcon';
@@ -141,12 +141,18 @@ export const Reviewers: React.FunctionComponent<ReviewersProps> = ({
         setActiveParticipants(participants.filter((p) => p.status !== 'UNAPPROVED' || p.role === 'REVIEWER'));
     }, [participants]);
 
-    const sortedParticipants = [...activeParticipants].sort((a, b) => {
-        const approvalOrder = Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED');
-        return (
-            approvalOrder || compareStrings(a.displayName, b.displayName) || compareStrings(a.accountId, b.accountId)
-        );
-    });
+    const sortedParticipants = useMemo(
+        () =>
+            [...activeParticipants].sort((a, b) => {
+                const approvalOrder = Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED');
+                return (
+                    approvalOrder ||
+                    compareStrings(a.displayName, b.displayName) ||
+                    compareStrings(a.accountId, b.accountId)
+                );
+            }),
+        [activeParticipants],
+    );
 
     return (
         <Grid container direction="row" spacing={2} alignItems={'center'}>
