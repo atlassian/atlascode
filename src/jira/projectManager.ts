@@ -5,6 +5,7 @@ import { DetailedSiteInfo } from '../atlclients/authInfo';
 import { ProjectsPagination } from '../constants';
 import { Container } from '../container';
 import { Logger } from '../logger';
+import { retryWithBackoff } from '../util/retry';
 
 type OrderBy =
     | 'category'
@@ -204,10 +205,9 @@ export class JiraProjectManager extends Disposable {
             await Promise.all(
                 projectsSlice.map(async (project) => {
                     try {
-                        const hasCreateIssuePermission = await this.checkProjectPermission(
-                            site,
-                            project.key,
-                            permission,
+                        const hasCreateIssuePermission = await retryWithBackoff(
+                            () => this.checkProjectPermission(site, project.key, permission),
+                            { retryableErrors: [], retryableStatusCodes: [429] },
                         );
                         if (hasCreateIssuePermission) {
                             projectsWithPermission.push(project);
