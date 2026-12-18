@@ -614,8 +614,8 @@ describe('ServerPullRequestApi', () => {
             const result = await api.getChangedFiles(mockPullRequest);
 
             expect(result).toHaveLength(1);
-            expect(result[0].linesAdded).toBe(4); // 2 added lines (source) + 2 added lines (destination)
-            expect(result[0].linesRemoved).toBe(2); // 1 removed line (source) + 1 removed line (destination)
+            expect(result[0].linesAdded).toBe(2); // 2 added lines (destination)
+            expect(result[0].linesRemoved).toBe(1); // 1 removed line (source)
             expect(result[0].hunkMeta).toBeDefined();
         });
 
