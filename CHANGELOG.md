@@ -7,6 +7,10 @@
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
 - **Jira**: Removed the `atlascode-enable-ai-suggestions-new` feature gate. AI work item suggestions in the Create Work Item view are now controlled only by the `atlascode.issueSuggestion.enabled` setting and site availability.
 
+### Bug Fixes
+
+- **Bitbucket**: A repository with an extra remote that is not a git URL (for example a local filesystem path) is no longer hidden from the Bitbucket views with "URL parsing failed." Such remotes are now skipped and the Bitbucket remote is still detected.
+
 ## What's new in 4.0.34
 
 ### Improvements
