@@ -2,7 +2,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CloseIcon from '@mui/icons-material/Close';
 import { AvatarGroup } from '@mui/lab';
 import { Avatar, Badge, Box, CircularProgress, Grid, IconButton, Tooltip, Typography } from '@mui/material';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { BitbucketSite, Reviewer, User } from '../../../bitbucket/model';
 import StoppedIcon from '../icons/StoppedIcon';
@@ -78,6 +78,10 @@ const RemovableReviewerAvatar: React.FunctionComponent<RemovableReviewerAvatarPr
     );
 };
 
+function compareStrings(a: string, b: string): number {
+    return a === b ? 0 : a < b ? -1 : 1;
+}
+
 type ReviewersProps = {
     site: BitbucketSite;
     onUpdateReviewers: (reviewers: User[]) => Promise<void>;
@@ -133,12 +137,22 @@ export const Reviewers: React.FunctionComponent<ReviewersProps> = ({
     );
 
     useEffect(() => {
-        setActiveParticipants(
-            participants // always show reviewers & show non-reviewers if they have approved or marked needs work
-                .filter((p) => p.status !== 'UNAPPROVED' || p.role === 'REVIEWER')
-                .sort((a, b) => (a.status < b.status ? 0 : 1)),
-        );
+        // Always show reviewers and include other participants who approved or requested changes.
+        setActiveParticipants(participants.filter((p) => p.status !== 'UNAPPROVED' || p.role === 'REVIEWER'));
     }, [participants]);
+
+    const sortedParticipants = useMemo(
+        () =>
+            [...activeParticipants].sort((a, b) => {
+                const approvalOrder = Number(b.status === 'APPROVED') - Number(a.status === 'APPROVED');
+                return (
+                    approvalOrder ||
+                    compareStrings(a.displayName, b.displayName) ||
+                    compareStrings(a.accountId, b.accountId)
+                );
+            }),
+        [activeParticipants],
+    );
 
     return (
         <Grid container direction="row" spacing={2} alignItems={'center'}>
@@ -152,7 +166,7 @@ export const Reviewers: React.FunctionComponent<ReviewersProps> = ({
                         <Typography variant="body2">No reviewers!</Typography>
                     ) : (
                         <AvatarGroup max={5}>
-                            {activeParticipants.map((participant) => (
+                            {sortedParticipants.map((participant) => (
                                 <RemovableReviewerAvatar
                                     key={participant.accountId}
                                     participant={participant}
