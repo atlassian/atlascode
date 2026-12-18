@@ -61,6 +61,7 @@ export const JQLEditDialog: React.FunctionComponent<JQLEditDialogProps> = ({
         handleSubmit,
         formState: { errors, isValid },
         control,
+        reset,
     } = useForm<FormFields>({
         mode: 'onChange',
     });
@@ -111,20 +112,20 @@ export const JQLEditDialog: React.FunctionComponent<JQLEditDialogProps> = ({
         [jqlEntry, onSave],
     );
 
+    // The dialog stays mounted between edits, so the form must be reset to the entry being opened
     useEffect(() => {
-        if (sites.length > 0) {
-            setSite(sites[0]);
+        if (!open) {
+            return;
         }
-    }, [sites]);
 
-    useEffect(() => {
-        if (jqlEntry) {
-            const foundSite = sites.find((s) => s.id === jqlEntry.siteId);
-            if (foundSite) {
-                setSite(foundSite);
-            }
-        }
-    }, [jqlEntry, sites]);
+        const entrySite = sites.find((s) => s.id === jqlEntry?.siteId) ?? sites[0] ?? emptySiteInfo;
+        setSite(entrySite);
+        reset({
+            name: jqlEntry?.name ?? '',
+            site: entrySite.id,
+            jql: jqlEntry?.query ?? '',
+        });
+    }, [open, jqlEntry, sites, reset]);
 
     return (
         <Dialog fullWidth maxWidth="md" open={open} onClose={onCancel}>
