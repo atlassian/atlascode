@@ -23,7 +23,14 @@ describe('Reviewers', () => {
     const props = { site: emptyBitbucketSite, isLoading: false, onUpdateReviewers: jest.fn() };
 
     it('keeps approvals visible across refreshes and updates the order when approval changes', () => {
-        const others = ['Dee', 'Ben', 'Ada', 'Cam'].map((name) => reviewer(name));
+        // Dee's ID sorts first, but her name puts her in the overflow.
+        // Ben requested changes and still sorts between Ada and Cam by name.
+        const others = [
+            { ...reviewer('Dee'), accountId: '0' },
+            reviewer('Ben', 'CHANGES_REQUESTED'),
+            reviewer('Ada'),
+            reviewer('Cam'),
+        ];
         const participants = [...others, reviewer('Eli'), reviewer('Zoe', 'APPROVED')];
         const { rerender } = render(<Reviewers {...props} participants={participants} />);
 
@@ -68,8 +75,12 @@ describe('Reviewers', () => {
         expect(screen.queryByTitle('Remove Zoe')).toBeNull();
     });
 
-    it('removes only the selected account when reviewers share a name', async () => {
-        const participants = [reviewer('Sam'), { ...reviewer('other', 'APPROVED'), displayName: 'Sam' }];
+    it('removes only the selected account with a shared name and preserves the remaining reviewer order', async () => {
+        const participants = [
+            reviewer('Sam'),
+            { ...reviewer('other', 'APPROVED'), displayName: 'Sam' },
+            reviewer('Ada'),
+        ];
         render(<Reviewers {...props} participants={participants} />);
 
         const selected = screen.getAllByAltText('Sam').find((avatar) => avatar.getAttribute('src') === 'other')!;
@@ -77,7 +88,10 @@ describe('Reviewers', () => {
         fireEvent.click(screen.getByTitle('Remove Sam'));
         await screen.findAllByAltText('Sam');
 
-        expect(props.onUpdateReviewers).toHaveBeenCalledWith([expect.objectContaining({ accountId: 'Sam' })]);
+        expect(props.onUpdateReviewers).toHaveBeenCalledWith([
+            expect.objectContaining({ accountId: 'Sam' }),
+            expect.objectContaining({ accountId: 'Ada' }),
+        ]);
     });
 
     it('shows the empty state when there are no reviewers', () => {
