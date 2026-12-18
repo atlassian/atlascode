@@ -1,4 +1,4 @@
-import { CodeLens, Position, Range, TextDocument, Uri } from 'vscode';
+import { CancellationToken, CodeLens, Position, Range, TextDocument, Uri } from 'vscode';
 
 import { Commands } from '../constants';
 import { Container } from '../container';
@@ -180,6 +180,40 @@ describe('todoObserver', () => {
             expect(result.length).toEqual(2);
             expect(result[0].command?.arguments?.[0].summary).toEqual(': valid trigger');
             expect(result[1].command?.arguments?.[0].summary).toEqual(': valid trigger');
+        });
+
+        it.each(['// TODONOW: temporary', '// TODO123: temporary', '// TODO_later', '// FIXMEplease'])(
+            'ignores triggers followed by a word character in %s',
+            (line) => {
+                expect(provideCodeLenses(createMockTextDocument([line]), {} as CancellationToken)).toEqual([]);
+            },
+        );
+
+        it.each(['// TODO', '// TODO(username): fix'])('matches a complete trigger in %s', (line) => {
+            expect(provideCodeLenses(createMockTextDocument([line]), {} as CancellationToken)).toHaveLength(1);
+        });
+
+        it('skips a partial match and uses the next complete trigger on the same line', () => {
+            const document = createMockTextDocument(['// TODONOW: ignore TODO: fix']);
+            const lenses = provideCodeLenses(document, {} as CancellationToken);
+
+            expect(lenses).toHaveLength(1);
+            expect(lenses[0].command?.arguments?.[0]).toMatchObject({
+                summary: ': fix',
+                insertionPoint: new Position(0, '// TODONOW: ignore TODO'.length),
+            });
+        });
+
+        it('matches the complete configured trigger when another trigger is its prefix', () => {
+            Container.config.jira.todoIssues.triggers = ['TODO', 'TODONOW'];
+            const document = createMockTextDocument(['// TODONOW: fix']);
+            const lenses = provideCodeLenses(document, {} as CancellationToken);
+
+            expect(lenses).toHaveLength(1);
+            expect(lenses[0].command?.arguments?.[0]).toMatchObject({
+                summary: ': fix',
+                insertionPoint: new Position(0, '// TODONOW'.length),
+            });
         });
 
         it('should properly extract summary text after trigger', () => {
