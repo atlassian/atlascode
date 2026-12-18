@@ -4,11 +4,22 @@ import { expansionCastTo } from 'testsutil';
 import { DetailedSiteInfo } from '../atlclients/authInfo';
 import { Container } from '../container';
 import { Logger } from '../logger';
+import { retryWithBackoff } from '../util/retry';
 import { JiraProjectManager } from './projectManager';
 
 // Mock dependencies
 jest.mock('../container');
 jest.mock('../logger');
+jest.mock('../util/retry', () => {
+    const actual = jest.requireActual('../util/retry');
+    return {
+        ...actual,
+        // Backoff timing is covered by retry.test.ts; zero delays keep these tests on real timers
+        retryWithBackoff: jest.fn((operation, options) =>
+            actual.retryWithBackoff(operation, { ...options, initialDelayMs: 0 }),
+        ),
+    };
+});
 
 describe('JiraProjectManager', () => {
     // Mock data
@@ -207,55 +218,47 @@ describe('JiraProjectManager', () => {
 
         describe('when Jira rate limits permission checks', () => {
             const rateLimitError = {
-                response: { status: 429, headers: { 'retry-after': '1' } },
+                response: { status: 429, headers: {} },
                 message: 'Request failed with status code 429',
             };
-
-            beforeEach(() => {
-                jest.useFakeTimers();
-            });
-
-            afterEach(() => {
-                jest.useRealTimers();
-            });
 
             it('should retry rate limited permission checks', async () => {
                 mockTransportFactory.get
                     .mockRejectedValueOnce(rateLimitError)
                     .mockResolvedValue({ data: mockPermissionSuccess });
 
-                const result = projectManager.filterProjectsByPermission(
+                const projects = await projectManager.filterProjectsByPermission(
                     mockSiteDetails,
                     mockProjects,
                     'CREATE_ISSUES',
                 );
-                await jest.runAllTimersAsync();
 
-                const projects = await result;
                 expect(projects).toHaveLength(2);
                 expect(projects).toEqual(expect.arrayContaining([mockProject1, mockProject2]));
                 expect(mockTransportFactory.get).toHaveBeenCalledTimes(3);
+                expect(retryWithBackoff).toHaveBeenCalledWith(expect.any(Function), {
+                    retryableErrors: [],
+                    retryableStatusCodes: [429],
+                });
                 expect(Logger.error).not.toHaveBeenCalled();
             });
 
             it('should still fail when permission checks stay rate limited', async () => {
                 mockTransportFactory.get.mockRejectedValue(rateLimitError);
 
-                const result = expect(
-                    projectManager.filterProjectsByPermission(mockSiteDetails, mockProjects, 'CREATE_ISSUES'),
+                await expect(
+                    projectManager.filterProjectsByPermission(mockSiteDetails, [mockProject1], 'CREATE_ISSUES'),
                 ).rejects.toBe(rateLimitError);
-                await jest.runAllTimersAsync();
 
-                await result;
-                expect(mockTransportFactory.get).toHaveBeenCalledTimes(6);
+                expect(mockTransportFactory.get).toHaveBeenCalledTimes(3);
                 expect(Logger.error).toHaveBeenCalledWith(
                     rateLimitError,
                     'Rate limit hit while checking project permissions',
-                    expect.anything(),
-                    expect.anything(),
-                    expect.anything(),
-                    expect.anything(),
-                    expect.anything(),
+                    'endpoint=/rest/api/2/mypermissions',
+                    'context=filterProjectsByPermission',
+                    `isCloud=${mockSiteDetails.isCloud}`,
+                    'batchSize=50',
+                    'batchNumber=1',
                 );
             });
         });
