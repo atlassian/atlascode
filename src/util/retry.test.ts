@@ -91,6 +91,125 @@ describe('retryWithBackoff', () => {
         expect(Logger.error).not.toHaveBeenCalled();
         expect(mockOperation).toHaveBeenCalledTimes(1);
     });
+
+    it('should retry errors whose HTTP status is in retryableStatusCodes', async () => {
+        const rateLimitError = {
+            response: { status: 429, headers: {} },
+            message: 'Request failed with status code 429',
+        };
+        const mockOperation = jest.fn().mockRejectedValueOnce(rateLimitError).mockResolvedValue('success');
+
+        const result = await retryWithBackoff(mockOperation, {
+            maxAttempts: 3,
+            initialDelayMs: 10,
+            retryableStatusCodes: [429],
+        });
+
+        expect(result).toBe('success');
+        expect(mockOperation).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not retry any errors when retryableErrors is empty', async () => {
+        const timeoutError = { code: 'ECONNABORTED', message: 'timeout of 30000ms exceeded' };
+        const mockOperation = jest.fn().mockRejectedValue(timeoutError);
+
+        await expect(
+            retryWithBackoff(mockOperation, {
+                maxAttempts: 3,
+                initialDelayMs: 10,
+                retryableErrors: [],
+                retryableStatusCodes: [429],
+            }),
+        ).rejects.toEqual(timeoutError);
+
+        expect(mockOperation).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not retry HTTP statuses that are not in retryableStatusCodes', async () => {
+        const serverError = { response: { status: 500 }, message: 'Request failed with status code 500' };
+        const mockOperation = jest.fn().mockRejectedValue(serverError);
+
+        await expect(
+            retryWithBackoff(mockOperation, {
+                maxAttempts: 3,
+                initialDelayMs: 10,
+                retryableStatusCodes: [429],
+            }),
+        ).rejects.toEqual(serverError);
+
+        expect(mockOperation).toHaveBeenCalledTimes(1);
+    });
+
+    describe('Retry-After header', () => {
+        beforeEach(() => {
+            jest.useFakeTimers();
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        const rateLimitErrorWithRetryAfter = (retryAfter: string) => ({
+            response: { status: 429, headers: { 'retry-after': retryAfter } },
+            message: 'Request failed with status code 429',
+        });
+
+        it('should wait for the Retry-After delay in seconds before retrying', async () => {
+            const mockOperation = jest
+                .fn()
+                .mockRejectedValueOnce(rateLimitErrorWithRetryAfter('3'))
+                .mockResolvedValue('success');
+
+            const result = retryWithBackoff(mockOperation, {
+                initialDelayMs: 10,
+                retryableStatusCodes: [429],
+            });
+
+            await jest.advanceTimersByTimeAsync(2999);
+            expect(mockOperation).toHaveBeenCalledTimes(1);
+
+            await jest.advanceTimersByTimeAsync(1);
+            await expect(result).resolves.toBe('success');
+            expect(mockOperation).toHaveBeenCalledTimes(2);
+        });
+
+        it('should wait until a Retry-After HTTP date before retrying', async () => {
+            const retryAt = new Date(Date.now() + 5000).toUTCString();
+            const mockOperation = jest
+                .fn()
+                .mockRejectedValueOnce(rateLimitErrorWithRetryAfter(retryAt))
+                .mockResolvedValue('success');
+
+            const result = retryWithBackoff(mockOperation, {
+                initialDelayMs: 10,
+                retryableStatusCodes: [429],
+            });
+
+            await jest.advanceTimersByTimeAsync(3999);
+            expect(mockOperation).toHaveBeenCalledTimes(1);
+
+            await jest.advanceTimersByTimeAsync(1001);
+            await expect(result).resolves.toBe('success');
+            expect(mockOperation).toHaveBeenCalledTimes(2);
+        });
+
+        it('should cap the Retry-After delay at maxDelayMs', async () => {
+            const mockOperation = jest
+                .fn()
+                .mockRejectedValueOnce(rateLimitErrorWithRetryAfter('120'))
+                .mockResolvedValue('success');
+
+            const result = retryWithBackoff(mockOperation, {
+                initialDelayMs: 10,
+                maxDelayMs: 5000,
+                retryableStatusCodes: [429],
+            });
+
+            await jest.advanceTimersByTimeAsync(5000);
+            await expect(result).resolves.toBe('success');
+            expect(mockOperation).toHaveBeenCalledTimes(2);
+        });
+    });
 });
 
 describe('categorizeNetworkError', () => {

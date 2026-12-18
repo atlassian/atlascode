@@ -204,6 +204,61 @@ describe('JiraProjectManager', () => {
 
             expect(result).toEqual([]);
         });
+
+        describe('when Jira rate limits permission checks', () => {
+            const rateLimitError = {
+                response: { status: 429, headers: { 'retry-after': '1' } },
+                message: 'Request failed with status code 429',
+            };
+
+            beforeEach(() => {
+                jest.useFakeTimers();
+            });
+
+            afterEach(() => {
+                jest.useRealTimers();
+            });
+
+            it('should retry rate limited permission checks', async () => {
+                mockTransportFactory.get
+                    .mockRejectedValueOnce(rateLimitError)
+                    .mockResolvedValue({ data: mockPermissionSuccess });
+
+                const result = projectManager.filterProjectsByPermission(
+                    mockSiteDetails,
+                    mockProjects,
+                    'CREATE_ISSUES',
+                );
+                await jest.runAllTimersAsync();
+
+                const projects = await result;
+                expect(projects).toHaveLength(2);
+                expect(projects).toEqual(expect.arrayContaining([mockProject1, mockProject2]));
+                expect(mockTransportFactory.get).toHaveBeenCalledTimes(3);
+                expect(Logger.error).not.toHaveBeenCalled();
+            });
+
+            it('should still fail when permission checks stay rate limited', async () => {
+                mockTransportFactory.get.mockRejectedValue(rateLimitError);
+
+                const result = expect(
+                    projectManager.filterProjectsByPermission(mockSiteDetails, mockProjects, 'CREATE_ISSUES'),
+                ).rejects.toBe(rateLimitError);
+                await jest.runAllTimersAsync();
+
+                await result;
+                expect(mockTransportFactory.get).toHaveBeenCalledTimes(6);
+                expect(Logger.error).toHaveBeenCalledWith(
+                    rateLimitError,
+                    'Rate limit hit while checking project permissions',
+                    expect.anything(),
+                    expect.anything(),
+                    expect.anything(),
+                    expect.anything(),
+                    expect.anything(),
+                );
+            });
+        });
     });
     describe('checkProjectPermission', () => {
         it('should return false if unknown response', async () => {

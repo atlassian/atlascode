@@ -4,7 +4,10 @@ export interface RetryOptions {
     maxAttempts?: number;
     initialDelayMs?: number;
     maxDelayMs?: number;
+    /** Error codes/messages to retry. An empty list disables error-based retries, including timeouts. */
     retryableErrors?: string[];
+    /** HTTP response statuses (e.g. 429) to retry. A `Retry-After` header on these responses is honoured, up to `maxDelayMs`. */
+    retryableStatusCodes?: number[];
     onRetry?: (error: Error, attempt: number) => void;
 }
 
@@ -29,6 +32,7 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
     initialDelayMs: 1000,
     maxDelayMs: 10000,
     retryableErrors: [...DEFAULT_RETRYABLE_ERRORS],
+    retryableStatusCodes: [],
     onRetry: () => {},
 };
 
@@ -37,7 +41,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 function isRetryableError(error: any, retryableErrors: string[]): boolean {
-    if (!error) {
+    if (!error || retryableErrors.length === 0) {
         return false;
     }
 
@@ -52,11 +56,32 @@ function isRetryableError(error: any, retryableErrors: string[]): boolean {
     return hasRetryableErrorCode || hasRetryableErrorInMessage || hasTimeoutInMessage || isAbortedWithTimeout;
 }
 
-function calculateDelay(attempt: number, initialDelayMs: number, maxDelayMs: number): number {
+function isRetryableStatus(error: any, retryableStatusCodes: number[]): boolean {
+    const statusCode = error?.response?.status;
+
+    return statusCode !== undefined && retryableStatusCodes.includes(statusCode);
+}
+
+function getRetryAfterMs(error: any): number | undefined {
+    const retryAfter = error?.response?.headers?.['retry-after'];
+    if (!retryAfter) {
+        return undefined;
+    }
+
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds)) {
+        return Math.max(0, seconds * 1000);
+    }
+
+    const retryAt = Date.parse(retryAfter);
+    return Number.isNaN(retryAt) ? undefined : Math.max(0, retryAt - Date.now());
+}
+
+function calculateDelay(attempt: number, initialDelayMs: number, maxDelayMs: number, retryAfterMs?: number): number {
     const exponentialDelay = initialDelayMs * Math.pow(2, attempt - 1);
     const jitter = Math.random() * JITTER_FACTOR * exponentialDelay;
 
-    return Math.min(exponentialDelay + jitter, maxDelayMs);
+    return Math.min(Math.max(exponentialDelay + jitter, retryAfterMs ?? 0), maxDelayMs);
 }
 
 function isDnsError(errorCode: string, errorMessage: string): boolean {
@@ -121,7 +146,8 @@ export async function retryWithBackoff<T>(operation: () => Promise<T>, options: 
             lastError = error;
 
             const isLastAttempt = attempt === config.maxAttempts;
-            const shouldRetry = isRetryableError(error, config.retryableErrors);
+            const isRetryableResponse = isRetryableStatus(error, config.retryableStatusCodes);
+            const shouldRetry = isRetryableResponse || isRetryableError(error, config.retryableErrors);
 
             if (isLastAttempt || !shouldRetry) {
                 // Don't log here - let the caller decide how to handle and log the error
@@ -129,7 +155,8 @@ export async function retryWithBackoff<T>(operation: () => Promise<T>, options: 
                 throw error;
             }
 
-            const delay = calculateDelay(attempt, config.initialDelayMs, config.maxDelayMs);
+            const retryAfterMs = isRetryableResponse ? getRetryAfterMs(error) : undefined;
+            const delay = calculateDelay(attempt, config.initialDelayMs, config.maxDelayMs, retryAfterMs);
 
             Logger.debug(
                 `Retry attempt ${attempt}/${config.maxAttempts} after error: ${error.message}. Waiting ${Math.round(delay)}ms before retry...`,
