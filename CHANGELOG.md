@@ -7,6 +7,10 @@
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
 - **Jira**: Removed the `atlascode-enable-ai-suggestions-new` feature gate. AI work item suggestions in the Create Work Item view are now controlled only by the `atlascode.issueSuggestion.enabled` setting and site availability.
 
+### Bug Fixes
+
+- **Bitbucket**: With several VS Code windows open, the windows that don't refresh credentials now switch to the new access token after another window refreshes it. Previously they kept using the old token until Bitbucket revoked it, which caused a 401 and a "Credentials refused" notification after every token refresh.
+
 ## What's new in 4.0.34
 
 ### Improvements

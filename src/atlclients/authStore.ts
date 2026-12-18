@@ -63,6 +63,7 @@ export class CredentialManager implements Disposable {
     private _refreshInFlight = new Map<string, Promise<void>>();
     private _failedRefreshCache = new Map<string, FailedRefreshEntry>();
     private _onOAuthApiUnauthorized?: (site: DetailedSiteInfo) => void;
+    private _onOAuthAccessTokenChanged?: (site: DetailedSiteInfo) => void;
 
     constructor(
         context: ExtensionContext,
@@ -79,6 +80,14 @@ export class CredentialManager implements Disposable {
      */
     public setOnOAuthApiUnauthorized(callback: (site: DetailedSiteInfo) => void): void {
         this._onOAuthApiUnauthorized = callback;
+    }
+
+    /**
+     * Register a callback to run when a site's OAuth access token is replaced, whether this window refreshed it or
+     * another window did. Used by ClientManager to evict cached clients, which keep sending the old token.
+     */
+    public setOnOAuthAccessTokenChanged(callback: (site: DetailedSiteInfo) => void): void {
+        this._onOAuthAccessTokenChanged = callback;
     }
 
     private _onDidAuthChange = new EventEmitter<AuthInfoEvent>();
@@ -444,7 +453,13 @@ export class CredentialManager implements Disposable {
             await sleep(5000);
         }
 
-        return this.getAuthInfoForProductAndCredentialId(site, false);
+        const latest = await this.getAuthInfoForProductAndCredentialId(site, false);
+        if (isOAuthInfo(latest) && latest.access !== credentials.access) {
+            Logger.debug(`Access token for ${site.baseApiUrl} was refreshed. Evicting cached clients.`);
+            this._onOAuthAccessTokenChanged?.(site);
+        }
+
+        return latest;
     }
 
     private async addSiteInformationToSecretStorage(productKey: string, credentialId: string, info: AuthInfo) {
