@@ -45,16 +45,15 @@ function findTodos(document: TextDocument) {
         return matches;
     }
 
-    /*
-        This builds a regex which will find words that:
-        1. Contain the Trigger
-        2. Are not preceeded by an alphanumeric character
-
-        Regex string will have form: (^|\W)((trigger1)|(trigger2)|...|(triggerN))
-    */
-    const regexTrigger: string = triggers.map((t) => `(${t.replace(/(\W)/g, '\\$1')})`).join('|'); //Creates string of form (trigger1)|(trigger2)|...|(triggerN)
-    const regexString: string = `(^|\\W)(${regexTrigger})`;
-    const masterRegex = new RegExp(regexString);
+    // Only word-ending triggers need a trailing boundary. A configured separator
+    // already provides one, so "TODO:" can still match "TODO:fix".
+    const alternatives = triggers
+        .map((trigger) => {
+            const escaped = trigger.replace(/(\W)/g, '\\$1');
+            return /\w$/.test(trigger) ? `${escaped}(?!\\w)` : escaped;
+        })
+        .join('|');
+    const masterRegex = new RegExp(`(^|\\W)(?:${alternatives})`);
 
     //Search through the document line by line
     for (let i = 0; i < document.lineCount; i++) {
