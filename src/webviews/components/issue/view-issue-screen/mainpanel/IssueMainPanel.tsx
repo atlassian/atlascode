@@ -75,7 +75,7 @@ const IssueMainPanel: React.FC<Props> = ({
             ? fieldValues['subtasks']
             : undefined;
     const originalEstimate: string = fieldValues['timetracking'] ? fieldValues['timetracking'].originalEstimate : '';
-    const issuelinks = fields['issuelinks'] && fieldValues['issuelinks'] ? fieldValues['issuelinks'] : undefined;
+    const issuelinks = Array.isArray(fieldValues['issuelinks']) ? fieldValues['issuelinks'] : [];
     const defaultDescription = fieldValues['description'] ? fieldValues['description'] : '';
     const renderedDescription = fieldValues['description.rendered'] ? fieldValues['description.rendered'] : undefined;
 
@@ -347,7 +347,7 @@ const IssueMainPanel: React.FC<Props> = ({
                     />
                 </div>
             )}
-            {issuelinks && (issuelinks.length > 0 || enableLinkedIssues) && (
+            {fields['issuelinks'] && (issuelinks.length > 0 || enableLinkedIssues) && (
                 <div>
                     <LinkedIssuesComponent
                         linkTypes={linkTypes}

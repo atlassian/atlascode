@@ -490,6 +490,79 @@ describe('IssueMainPanel', () => {
             expect(screen.getByText('TEST-123')).toBeTruthy();
         });
 
+        it.each([undefined, null])(
+            'opens the linked issue form from Add when issuelinks value is %s',
+            async (issuelinks) => {
+                await act(() =>
+                    renderWithEditorProvider(
+                        <IssueMainPanel
+                            fields={mockLinkedIssueFields}
+                            fieldValues={{ ...mockLinkedIssueFieldValues, issuelinks }}
+                            handleAddAttachments={mockHandleAddAttachments}
+                            siteDetails={mockSiteDetails}
+                            onDeleteAttachment={mockOnDeleteAttachment}
+                            isEpic={false}
+                            handleInlineEdit={mockHandleInlineEdit}
+                            subtaskTypes={[]}
+                            linkTypes={[]}
+                            handleOpenIssue={mockHandleOpenIssue}
+                            onDelete={mockOnDelete}
+                            onFetchIssues={mockOnFetchIssues}
+                            fetchUsers={mockFetchUsers}
+                            fetchImage={mockFetchImage}
+                            onIssueUpdate={mockOnIssueUpdate}
+                            isAtlaskitEditorEnabled={false}
+                            mentionProvider={mockMentionProvider}
+                            handleEditorFocus={mockHandleEditorFocus}
+                        />,
+                    ),
+                );
+
+                expect(screen.queryByText('Linked issues')).not.toBeTruthy();
+
+                fireEvent.click(screen.getByText('Add'));
+                fireEvent.click(screen.getByText('Linked issue'));
+
+                expect(screen.getByText('Linked issues')).toBeTruthy();
+                expect(screen.getByText('Create')).toBeTruthy();
+                expect(screen.getByText('Cancel')).toBeTruthy();
+            },
+        );
+
+        it('does not render linked issues when field metadata is absent', async () => {
+            await act(() =>
+                renderWithEditorProvider(
+                    <IssueMainPanel
+                        fields={{}}
+                        fieldValues={{}}
+                        handleAddAttachments={mockHandleAddAttachments}
+                        siteDetails={mockSiteDetails}
+                        onDeleteAttachment={mockOnDeleteAttachment}
+                        isEpic={false}
+                        handleInlineEdit={mockHandleInlineEdit}
+                        subtaskTypes={[]}
+                        linkTypes={[]}
+                        handleOpenIssue={mockHandleOpenIssue}
+                        onDelete={mockOnDelete}
+                        onFetchIssues={mockOnFetchIssues}
+                        fetchUsers={mockFetchUsers}
+                        fetchImage={mockFetchImage}
+                        onIssueUpdate={mockOnIssueUpdate}
+                        isAtlaskitEditorEnabled={false}
+                        mentionProvider={mockMentionProvider}
+                        handleEditorFocus={mockHandleEditorFocus}
+                    />,
+                ),
+            );
+
+            fireEvent.click(screen.getByText('Add'));
+            fireEvent.click(screen.getByText('Linked issue'));
+
+            expect(screen.queryByText('Linked issues')).not.toBeTruthy();
+            expect(screen.queryByText('Create')).not.toBeTruthy();
+            expect(screen.queryByText('Cancel')).not.toBeTruthy();
+        });
+
         it('handles unassigning a linked issue', async () => {
             await act(() =>
                 renderWithEditorProvider(
