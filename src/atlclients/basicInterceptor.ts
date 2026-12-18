@@ -8,9 +8,40 @@ import { AuthInterceptor } from './authInterceptor';
 import { CredentialManager } from './authStore';
 
 /**
- * BasicInterceptor detects any 401 or 403 responses from the REST service and blocks further requests with the same
- * client. It delegates to CredentialManager.handleApiUnauthorized; the auth store decides whether to persist Invalid
- * and takes care of evicting cached clients for OAuth so the next request triggers token refresh.
+ * Returns true when an HTTP error means the credentials themselves were rejected, rather than the user lacking
+ * permission on one resource.
+ *
+ * A 401 always means the credentials were rejected. A 403 usually means the credentials are fine but the user can't
+ * see that resource (for example a Jira issue in a restricted project), so it only counts when the server says
+ * authentication was denied. Jira and Bitbucket Data Center do this, for example when a CAPTCHA is required after
+ * repeated failed logins.
+ */
+export function isCredentialRejection(e: any): boolean {
+    const status = e?.response?.status;
+    if (status === 401) {
+        return true;
+    }
+    if (status !== 403) {
+        return false;
+    }
+    const headers = e.response.headers ?? {};
+    const header = (name: string): string => {
+        const value = typeof headers.get === 'function' ? headers.get(name) : headers[name];
+        return value === undefined || value === null ? '' : String(value);
+    };
+    if (header('x-authentication-denied-reason')) {
+        return true;
+    }
+    const loginReason = header('x-seraph-loginreason').toUpperCase();
+    return loginReason.includes('AUTHENTICATION_DENIED') || loginReason.includes('AUTHENTICATED_FAILED');
+}
+
+/**
+ * BasicInterceptor detects responses where the REST service rejected the credentials (see isCredentialRejection) and
+ * blocks further requests with the same client. A 403 caused only by missing permissions on one resource passes
+ * through without invalidating the site. It delegates to CredentialManager.handleApiUnauthorized; the auth store
+ * decides whether to persist Invalid and takes care of evicting cached clients for OAuth so the next request triggers
+ * token refresh.
  */
 export class BasicInterceptor implements AuthInterceptor {
     private _requestInterceptor: (config: AxiosRequestConfig) => any;
@@ -35,11 +66,13 @@ export class BasicInterceptor implements AuthInterceptor {
         };
 
         this._errorInterceptor = (e: any) => {
-            if (e.response?.status === 401 || e.response?.status === 403) {
+            if (isCredentialRejection(e)) {
                 Logger.debug(`Received ${e.response?.status} - marking credentials as invalid`);
                 this.showError();
                 this._invalidCredentials = true;
                 this.authStore.handleApiUnauthorized(this.site);
+            } else if (e.response?.status === 403) {
+                Logger.debug(`Received 403 without an authentication failure - not marking credentials as invalid`);
             }
             return Promise.reject(e);
         };
