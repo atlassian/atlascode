@@ -27,6 +27,15 @@ export function parseGitUrl(url: string): gitUrlParse.GitUrl {
     return parsed;
 }
 
+export function tryParseGitUrl(url: string): gitUrlParse.GitUrl | undefined {
+    try {
+        return parseGitUrl(url);
+    } catch {
+        // Remotes such as local filesystem paths are not git URLs and can never point to Bitbucket
+        return undefined;
+    }
+}
+
 export function getBitbucketRemotes(repository: Repository): Remote[] {
     return repository.state.remotes.filter((remote) => {
         return siteDetailsForRemote(remote) !== undefined;
@@ -44,7 +53,11 @@ export function getBitbucketCloudRemotes(repository: Repository): Remote[] {
 }
 
 export function siteDetailsForRemote(remote: Remote): DetailedSiteInfo | undefined {
-    const parsed = parseGitUrl(urlForRemote(remote));
+    const parsed = tryParseGitUrl(urlForRemote(remote));
+    if (!parsed) {
+        return undefined;
+    }
+
     const site = Container.siteManager.getSiteForHostname(ProductBitbucket, parsed.resource);
     if (site) {
         return site;
@@ -63,7 +76,11 @@ export function siteDetailsForRemote(remote: Remote): DetailedSiteInfo | undefin
 }
 
 export function bitbucketSiteForRemote(remote: Remote): BitbucketSite | undefined {
-    const parsed = parseGitUrl(urlForRemote(remote));
+    const parsed = tryParseGitUrl(urlForRemote(remote));
+    if (!parsed) {
+        return undefined;
+    }
+
     const site = Container.siteManager.getSiteForHostname(ProductBitbucket, parsed.resource);
     if (site) {
         return {
