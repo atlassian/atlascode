@@ -193,6 +193,23 @@ describe('todoObserver', () => {
             expect(provideCodeLenses(createMockTextDocument([line]), {} as CancellationToken)).toHaveLength(1);
         });
 
+        it.each([
+            { triggers: ['TODO:'], line: '// TODO:fix', summary: 'fix', column: 8 },
+            { triggers: ['TODO '], line: '// TODO fix', summary: 'fix', column: 8 },
+            { triggers: ['TODO:', 'TODO'], line: '// TODO:fix', summary: 'fix', column: 8 },
+            { triggers: ['TODO', 'TODO:'], line: '// TODO:fix', summary: ':fix', column: 7 },
+            { triggers: ['TODO:'], line: '// TODO:fix TODO: later', summary: 'fix TODO: later', column: 8 },
+        ])('uses the first matching trigger from $triggers in $line', ({ triggers, line, summary, column }) => {
+            Container.config.jira.todoIssues.triggers = triggers;
+            const lenses = provideCodeLenses(createMockTextDocument([line]), {} as CancellationToken);
+
+            expect(lenses).toHaveLength(1);
+            expect(lenses[0].command?.arguments?.[0]).toMatchObject({
+                summary,
+                insertionPoint: new Position(0, column),
+            });
+        });
+
         it('skips a partial match and uses the next complete trigger on the same line', () => {
             const document = createMockTextDocument(['// TODONOW: ignore TODO: fix']);
             const lenses = provideCodeLenses(document, {} as CancellationToken);

@@ -45,11 +45,15 @@ function findTodos(document: TextDocument) {
         return matches;
     }
 
-    // Match only triggers with no word character on either side. The lookahead leaves
-    // trailing punctuation in the summary and keeps the insertion point after the trigger.
-    const regexTrigger: string = triggers.map((t) => `(${t.replace(/(\W)/g, '\\$1')})`).join('|'); //Creates string of form (trigger1)|(trigger2)|...|(triggerN)
-    const regexString: string = `(^|\\W)(${regexTrigger})(?!\\w)`;
-    const masterRegex = new RegExp(regexString);
+    // Only word-ending triggers need a trailing boundary. A configured separator
+    // already provides one, so "TODO:" can still match "TODO:fix".
+    const alternatives = triggers
+        .map((trigger) => {
+            const escaped = trigger.replace(/(\W)/g, '\\$1');
+            return /\w$/.test(trigger) ? `${escaped}(?!\\w)` : escaped;
+        })
+        .join('|');
+    const masterRegex = new RegExp(`(^|\\W)(?:${alternatives})`);
 
     //Search through the document line by line
     for (let i = 0; i < document.lineCount; i++) {
