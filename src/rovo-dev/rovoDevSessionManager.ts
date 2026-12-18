@@ -1,3 +1,4 @@
+import { win32 } from 'path';
 import { Logger } from 'src/logger';
 import {
     Event,
@@ -66,6 +67,14 @@ const formatDuration = (milliseconds: number): string => {
 
 function formatItemDescription(created: number): string {
     return `- Last used ${formatDuration(Date.now() - created)} ago`;
+}
+
+function isSameWorkspace(sessionWorkspacePath: string, workspaceFolder: string): boolean {
+    if (process.platform !== 'win32') {
+        return sessionWorkspacePath === workspaceFolder;
+    }
+
+    return win32.normalize(sessionWorkspacePath).toLowerCase() === win32.normalize(workspaceFolder).toLowerCase();
 }
 
 /** Implements a Session manager via quick picker.
@@ -277,7 +286,7 @@ export class RovoDevSessionManager {
 
         const items = sessions
             // filter out empty sessions, and sessions for other repositories
-            .filter((x) => x.num_messages > 0 && x.workspace_path === this._workspaceFolder)
+            .filter((x) => x.num_messages > 0 && isSameWorkspace(x.workspace_path, this._workspaceFolder))
             .map<QuickPickSessionItem>((x) => {
                 const lastSaved = Date.parse(x.last_saved);
                 return {

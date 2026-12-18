@@ -164,6 +164,77 @@ describe('RovoDevSessionManager', () => {
             expect(mockQuickPick.items).toHaveLength(4); // 2 sessions + 2 separators
         });
 
+        it('should match Windows workspace paths case-insensitively after normalization', async () => {
+            const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+
+            try {
+                Object.defineProperty(process, 'platform', { value: 'win32' });
+
+                const windowsSessionManager = new RovoDevSessionManager(
+                    'C:\\Users\\Example\\Dev',
+                    mockApiClient,
+                    mockTelemetryProvider,
+                );
+                const matchingSession: RovoDevSession = {
+                    ...mockSessions[0],
+                    id: 'matching-windows-session',
+                    workspace_path: 'c:/Users/Example/Dev',
+                };
+                const differentDirectorySession: RovoDevSession = {
+                    ...mockSessions[1],
+                    id: 'different-windows-directory-session',
+                    workspace_path: 'C:\\Users\\Example\\OtherDev',
+                };
+
+                mockApiClient.listSessions.mockResolvedValue([matchingSession, differentDirectorySession]);
+                mockApiClient.getCurrentSession.mockResolvedValue(matchingSession);
+
+                await windowsSessionManager.showPicker();
+
+                const sessionIds = mockQuickPick.items
+                    .map((item: { id: string }) => item.id)
+                    .filter((id: string) => id !== 'separator');
+                expect(sessionIds).toEqual(['matching-windows-session']);
+            } finally {
+                if (platformDescriptor) {
+                    Object.defineProperty(process, 'platform', platformDescriptor);
+                }
+            }
+        });
+
+        it('should keep workspace path matching case-sensitive on non-Windows platforms', async () => {
+            const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+
+            try {
+                Object.defineProperty(process, 'platform', { value: 'linux' });
+
+                const exactMatchSession: RovoDevSession = {
+                    ...mockSessions[0],
+                    id: 'exact-match-session',
+                    workspace_path: '/test/workspace',
+                };
+                const differentCaseSession: RovoDevSession = {
+                    ...mockSessions[1],
+                    id: 'different-case-session',
+                    workspace_path: '/TEST/workspace',
+                };
+
+                mockApiClient.listSessions.mockResolvedValue([exactMatchSession, differentCaseSession]);
+                mockApiClient.getCurrentSession.mockResolvedValue(exactMatchSession);
+
+                await sessionsManager.showPicker();
+
+                const sessionIds = mockQuickPick.items
+                    .map((item: { id: string }) => item.id)
+                    .filter((id: string) => id !== 'separator');
+                expect(sessionIds).toEqual(['exact-match-session']);
+            } finally {
+                if (platformDescriptor) {
+                    Object.defineProperty(process, 'platform', platformDescriptor);
+                }
+            }
+        });
+
         it('should create and show quick pick with correct configuration', async () => {
             mockApiClient.listSessions.mockResolvedValue(mockSessions);
             mockApiClient.getCurrentSession.mockResolvedValue(mockSessions[0]);
