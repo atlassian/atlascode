@@ -63,6 +63,7 @@ export class ClientManager implements Disposable {
             Container.credentialManager.onDidAuthChange(this.onAuthChange, this),
         );
         Container.credentialManager.setOnOAuthApiUnauthorized((site) => this.removeClient(site));
+        Container.credentialManager.setOnOAuthAccessTokenChanged((site) => this.removeClient(site));
         this.onConfigurationChanged(configuration.initializingChangeEvent);
     }
 

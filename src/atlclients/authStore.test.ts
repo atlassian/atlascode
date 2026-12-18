@@ -292,6 +292,98 @@ describe('CredentialManager', () => {
 
             global.setTimeout = originalSetTimeout;
         });
+
+        describe('when the access token is due for refresh', () => {
+            const mockBitbucketSite = expansionCastTo<DetailedSiteInfo>({
+                id: 'bitbucket-site-id',
+                name: 'Bitbucket Cloud',
+                product: ProductBitbucket,
+                baseApiUrl: 'https://api.bitbucket.org/2.0',
+                credentialId: 'bitbucket-credential-id',
+                host: 'bitbucket.org',
+                isCloud: true,
+            });
+
+            const expiringOAuthInfo: OAuthInfo = {
+                user: { id: 'user-id', displayName: 'User Name', email: 'user@example.com', avatarUrl: '' },
+                state: AuthInfoState.Valid,
+                access: 'old-access-token',
+                refresh: 'old-refresh-token',
+                expirationDate: Date.now() + 25 * Time.MINUTES,
+                recievedAt: Date.now(),
+            };
+
+            const refreshedOAuthInfo: OAuthInfo = {
+                ...expiringOAuthInfo,
+                access: 'new-access-token',
+                refresh: 'new-refresh-token',
+                expirationDate: Date.now() + 2 * Time.HOURS,
+            };
+
+            const onAccessTokenChanged = jest.fn();
+            const originalSetTimeout = global.setTimeout;
+
+            const useNegotiator = (isResponsible: boolean) => {
+                Object.defineProperty(credentialManager, 'negotiator', {
+                    get: () => ({
+                        thisIsTheResponsibleProcess: () => isResponsible,
+                        requestTokenRefreshForSite: jest.fn().mockResolvedValue(undefined),
+                    }),
+                    configurable: true,
+                });
+            };
+
+            beforeEach(() => {
+                global.setTimeout = jest.fn().mockImplementation((callback) => callback()) as any;
+                credentialManager.setOnOAuthAccessTokenChanged(onAccessTokenChanged);
+                (credentialManager as any)._memStore
+                    .get(ProductBitbucket.key)
+                    .set(mockBitbucketSite.credentialId, expiringOAuthInfo);
+            });
+
+            afterEach(() => {
+                global.setTimeout = originalSetTimeout;
+                delete (Container as any).credentialManager;
+            });
+
+            it('should notify when another window has refreshed the access token', async () => {
+                useNegotiator(false);
+                (Container.context.secrets.get as jest.Mock).mockResolvedValue(JSON.stringify(refreshedOAuthInfo));
+
+                const result = await credentialManager.getAuthInfo(mockBitbucketSite);
+
+                expect(result).toEqual(refreshedOAuthInfo);
+                expect(onAccessTokenChanged).toHaveBeenCalledWith(mockBitbucketSite);
+            });
+
+            it('should not notify when the other window has not refreshed the access token yet', async () => {
+                useNegotiator(false);
+                (Container.context.secrets.get as jest.Mock).mockResolvedValue(JSON.stringify(expiringOAuthInfo));
+
+                const result = await credentialManager.getAuthInfo(mockBitbucketSite);
+
+                expect(result).toEqual(expiringOAuthInfo);
+                expect(onAccessTokenChanged).not.toHaveBeenCalled();
+            });
+
+            it('should notify when this window refreshes the access token', async () => {
+                useNegotiator(true);
+                (Container.context.secrets.get as jest.Mock).mockResolvedValue(JSON.stringify(expiringOAuthInfo));
+                (Container as any).credentialManager = {
+                    refreshAccessToken: jest.fn().mockImplementation(async () => {
+                        (Container.context.secrets.get as jest.Mock).mockResolvedValue(
+                            JSON.stringify(refreshedOAuthInfo),
+                        );
+                    }),
+                };
+
+                const result = await credentialManager.getAuthInfo(mockBitbucketSite);
+
+                expect((Container as any).credentialManager.refreshAccessToken).toHaveBeenCalledWith(mockBitbucketSite);
+                expect(result).toEqual(refreshedOAuthInfo);
+                expect(onAccessTokenChanged).toHaveBeenCalledWith(mockBitbucketSite);
+            });
+        });
     });
 
     describe('saveAuthInfo', () => {
