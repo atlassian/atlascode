@@ -94,6 +94,21 @@ export class HTTPClient {
         return { data: res.data, headers: res.headers };
     }
 
+    /**
+     * Fetches the response body as raw bytes, without decoding it as text.
+     * Use this for file contents whose text encoding isn't necessarily UTF-8.
+     */
+    async getRawBytes(urlSlug: string, queryParams?: any): Promise<{ data: Buffer; headers: any }> {
+        let url = `${this.baseUrl}${urlSlug}`;
+        url = HTTPClient.addQueryParams(url, queryParams);
+
+        const res = await this.transport(url, {
+            method: 'GET',
+            responseType: 'arraybuffer',
+        });
+        return { data: Buffer.from(res.data), headers: res.headers };
+    }
+
     async getArrayBuffer(urlSlug: string, queryParams?: any) {
         let url = `${urlSlug.startsWith('http') ? '' : this.baseUrl}${urlSlug}`;
         url = HTTPClient.addQueryParams(url, queryParams);

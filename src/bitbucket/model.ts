@@ -368,7 +368,11 @@ export interface PullRequestApi {
         commitHash?: string,
         lineMeta?: 'ADDED' | 'REMOVED',
     ): Promise<Comment>;
-    getFileContent(site: BitbucketSite, commitHash: string, path: string): Promise<string>;
+    /**
+     * Returns the raw bytes of a file at a commit. Callers are responsible for decoding them using
+     * the appropriate text encoding (e.g. the user's `files.encoding` setting).
+     */
+    getFileContent(site: BitbucketSite, commitHash: string, path: string): Promise<Uint8Array>;
 }
 
 export interface RepositoriesApi {
