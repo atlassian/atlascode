@@ -4,11 +4,13 @@
 
 ### Improvements
 
+- **Bitbucket**: Pull request reviewer avatars now show approvers first and keep a consistent order across refreshes.
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
 - **Jira**: Removed the `atlascode-enable-ai-suggestions-new` feature gate. AI work item suggestions in the Create Work Item view are now controlled only by the `atlascode.issueSuggestion.enabled` setting and site availability.
 
 ### Bug Fixes
 
+- **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 - **Jira**: On Jira Data Center sites with many projects, Create Work Item no longer reports "You don't have write access to any projects" when Jira rate limits the per-project permission checks. Checks that get HTTP 429 are now retried, honouring the `Retry-After` header.
 
 ## What's new in 4.0.34
