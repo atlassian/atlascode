@@ -1,21 +1,11 @@
 import { FilterSearchResult } from '@atlassian-pi/jira-pi-common-models';
 import { SiteSelector } from '@atlassianlabs/guipi-jira-components';
-import {
-    Box,
-    Button,
-    Dialog,
-    DialogActions,
-    DialogContent,
-    DialogContentText,
-    DialogTitle,
-    Grid,
-    Typography,
-} from '@mui/material';
+import { Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Grid } from '@mui/material';
 import React, { useCallback, useEffect, useState } from 'react';
 import { v4 } from 'uuid';
 
 import { DetailedSiteInfo, emptySiteInfo } from '../../../../../atlclients/authInfo';
-import { JQLEntry } from '../../../../../config/model';
+import { JQLEntry, savedFilterClause } from '../../../../../config/model';
 import { FilterSearchResultsTable } from './FilterSearchResultsTable';
 
 export type FilterSearchDialogProps = {
@@ -35,6 +25,7 @@ export const FilterSearchDialog: React.FunctionComponent<FilterSearchDialogProps
     const [selectedFilters, setSelectedFilters] = useState<FilterSearchResult[]>([]);
 
     const handleSiteChange = useCallback((site: DetailedSiteInfo) => {
+        setSelectedFilters([]);
         setSite(site);
     }, []);
 
@@ -42,35 +33,36 @@ export const FilterSearchDialog: React.FunctionComponent<FilterSearchDialogProps
         setSelectedFilters(filters);
     }, []);
 
-    const handleSave = useCallback(() => {
+    const handleSave = (linked: boolean) => {
         const entries: JQLEntry[] = selectedFilters.map((f) => {
             return {
                 id: v4(),
                 siteId: site.id,
-                filterId: f.id,
-                name: f.name,
-                query: f.jql,
+                ...(linked && { filterId: f.id }),
+                name: linked ? f.name : `${f.name} (local copy)`,
+                query: linked ? savedFilterClause(f.id) : f.jql,
                 enabled: true,
                 monitor: true,
             };
         });
 
         onSave(entries);
-    }, [selectedFilters, onSave, site]);
+    };
 
     useEffect(() => {
+        setSelectedFilters([]);
         if (sites.length > 0) {
             setSite(sites[0]);
         }
-    }, [sites]);
+    }, [open, sites]);
 
     return (
         <Dialog fullWidth maxWidth="md" open={open} onClose={onCancel}>
-            <DialogTitle>
-                <Typography variant="h4">Filter Search</Typography>
-            </DialogTitle>
+            <DialogTitle variant="h4">Filter Search</DialogTitle>
             <DialogContent>
-                <DialogContentText>{`Import Filters`}</DialogContentText>
+                <DialogContentText>
+                    Linked filters follow changes in Jira. A local copy is an editable snapshot.
+                </DialogContentText>
                 <Grid container direction="column" spacing={2}>
                     <Grid item>
                         <SiteSelector
@@ -84,13 +76,21 @@ export const FilterSearchDialog: React.FunctionComponent<FilterSearchDialogProps
                         />
                     </Grid>
                     <Grid item>
-                        <FilterSearchResultsTable site={site} onSelected={handleSelectedFilters} />
+                        <FilterSearchResultsTable key={site.id} site={site} onSelected={handleSelectedFilters} />
                     </Grid>
                 </Grid>
             </DialogContent>
             <DialogActions>
-                <Button onClick={handleSave} variant="contained" color="primary" disabled={selectedFilters.length < 1}>
-                    Import Filters
+                <Button
+                    onClick={() => handleSave(true)}
+                    variant="contained"
+                    color="primary"
+                    disabled={selectedFilters.length < 1}
+                >
+                    Link to Jira
+                </Button>
+                <Button onClick={() => handleSave(false)} disabled={!selectedFilters.length}>
+                    Make a local copy
                 </Button>
                 <Button onClick={onCancel} color="primary">
                     Cancel

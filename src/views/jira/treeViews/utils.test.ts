@@ -5,12 +5,14 @@ import { JQLEntry } from 'src/config/model';
 import { expansionCastTo, forceCastTo } from 'testsutil';
 import { Uri } from 'vscode';
 
+import { Container } from '../../../container';
 import * as issuesForJQL from '../../../jira/issuesForJql';
 import { Logger } from '../../../logger';
 import { executeJqlQuery, JiraIssueNode, TreeViewIssue } from './utils';
 
 jest.mock('../../../container', () => ({
     Container: {
+        clientManager: { jiraClient: jest.fn() },
         siteManager: {
             getSiteForId: () =>
                 expansionCastTo<DetailedSiteInfo>({ id: 'siteDetailsId', baseLinkUrl: '/siteDetails/' }),
@@ -87,6 +89,37 @@ describe('utils', () => {
             const issues = await executeJqlQuery(jqlEntry);
             expect(issues).toHaveLength(0);
             expect(Logger.error).not.toHaveBeenCalled();
+        });
+
+        it('uses the current criteria and sort order after an imported Jira filter changes', async () => {
+            const original = 'project = OLD ORDER BY created ASC';
+            const updated = 'project = NEW ORDER BY priority DESC';
+            const entry = { ...mockedJqlEntry, filterId: '42', query: original };
+            const getFilter = jest
+                .fn()
+                .mockResolvedValueOnce({ jql: original })
+                .mockResolvedValueOnce({ jql: updated });
+            jest.mocked(Container.clientManager.jiraClient).mockResolvedValue(forceCastTo({ getFilter }));
+            const search = jest.spyOn(issuesForJQL, 'issuesForJQL').mockResolvedValue([]);
+
+            await executeJqlQuery(entry);
+            await executeJqlQuery(entry);
+
+            expect(search.mock.calls.map(([query]) => query)).toEqual([original, updated]);
+            expect(getFilter).toHaveBeenCalledWith('42');
+        });
+
+        it('does not search with stale JQL when a linked filter has been deleted', async () => {
+            const entry = { ...mockedJqlEntry, filterId: '42', query: 'project = OLD' };
+            jest.mocked(Container.clientManager.jiraClient).mockResolvedValue(
+                forceCastTo({
+                    getFilter: jest.fn().mockResolvedValue(undefined),
+                }),
+            );
+            const search = jest.spyOn(issuesForJQL, 'issuesForJQL');
+
+            await expect(executeJqlQuery(entry)).rejects.toThrow('filter is unavailable');
+            expect(search).not.toHaveBeenCalled();
         });
 
         it('initializes the `source` and the `children` fields', async () => {

@@ -95,6 +95,7 @@ jest.mock('../../../container', () => ({
 }));
 
 const mockedTreeView = expansionCastTo<vscode.TreeView<vscode.TreeItem>>({
+    onDidExpandElement: () => new vscode.Disposable(() => {}),
     onDidChangeVisibility: () => new vscode.Disposable(() => {}),
 });
 
@@ -149,6 +150,47 @@ describe('CustomJqlViewProvider', () => {
     });
 
     describe('getChildren', () => {
+        it('reloads a linked filter on expansion after its initial results were loaded', async () => {
+            jest.spyOn(Container.jqlManager, 'enabledJQLEntries').mockReturnValue([
+                { ...mockJqlEntries[0], filterId: '42' },
+            ]);
+            const expanded = jest.spyOn(mockedTreeView, 'onDidExpandElement');
+            executeJqlQueryMock
+                .mockResolvedValueOnce([getMockedIssue('OLD-1', 'Done')])
+                .mockResolvedValueOnce([getMockedIssue('NEW-2', 'Done'), getMockedIssue('NEW-1', 'Done')]);
+            provider = new CustomJQLViewProvider();
+            const [node] = await provider.getChildren();
+            expect((await provider.getChildren(node)).map((item) => item.label)).toEqual(['OLD-1']);
+
+            const changed = jest.fn();
+            provider.onDidChangeTreeData(changed);
+            const onExpand = expanded.mock.calls[0][0];
+            onExpand({ element: node });
+
+            expect(changed).toHaveBeenCalledWith(node);
+            expect((await provider.getChildren(node)).map((item) => item.label)).toEqual(['NEW-2', 'NEW-1']);
+        });
+
+        it('retains last loaded results offline and discards them when access is revoked', async () => {
+            const entry = { ...mockJqlEntries[0], filterId: '42' };
+            jest.spyOn(Container.jqlManager, 'enabledJQLEntries').mockReturnValue([entry]);
+            const offline = { isAxiosError: true, request: {} };
+            executeJqlQueryMock
+                .mockResolvedValueOnce([getMockedIssue('AXON-1', 'Done')])
+                .mockRejectedValueOnce(offline)
+                .mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+                .mockRejectedValueOnce(offline);
+            provider = new CustomJQLViewProvider();
+            const load = async () => {
+                const [node] = await provider!.getChildren();
+                return (await provider!.getChildren(node)).map((item) => item.label);
+            };
+            expect(await load()).toEqual(['AXON-1']);
+            expect(await load()).toEqual(['Jira is unreachable. Showing last loaded results.', 'AXON-1']);
+            expect(await load()).toEqual(['Saved Jira filter unavailable. Check the filter and your access in Jira.']);
+            expect(await load()).toEqual(['Jira is unreachable. Refresh to retry.']);
+        });
+
         it('should return the list of custom JQLs as tree nodes', async () => {
             jest.spyOn(Container.jqlManager, 'enabledJQLEntries');
 

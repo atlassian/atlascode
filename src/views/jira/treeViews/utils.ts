@@ -2,6 +2,7 @@ import { isMinimalIssue, MinimalIssue } from '@atlassian-pi/jira-pi-common-model
 import { Command, TreeItem, TreeItemCollapsibleState, Uri } from 'vscode';
 
 import { DetailedSiteInfo, ProductJira } from '../../../atlclients/authInfo';
+import { getSavedFilterJql } from '../../../atlclients/jiraFilters';
 import { JQLEntry } from '../../../config/model';
 import { Commands } from '../../../constants';
 import { Container } from '../../../container';
@@ -29,33 +30,36 @@ export function isExpectedAuthError(error: unknown): boolean {
     return expectedAuthErrorMessages.some((expectedMessage) => normalizedMessage.includes(expectedMessage));
 }
 
-/** This function returns a Promise that never rejects. */
+/** Local query failures produce an empty list. Linked filter failures are presented by the explorer. */
 export async function executeJqlQuery(jqlEntry: JQLEntry): Promise<TreeViewIssue[]> {
+    if (!jqlEntry) {
+        return [];
+    }
+
+    if (jqlEntry.filterId) {
+        const site = Container.siteManager.getSiteForId(ProductJira, jqlEntry.siteId);
+        if (!site) {
+            throw new Error('The Jira site for this filter is unavailable');
+        }
+        const query = await getSavedFilterJql(site, jqlEntry.filterId);
+        return fetchQueryIssues(query, site, jqlEntry);
+    }
+
     try {
-        if (jqlEntry) {
-            const trimmedQuery = jqlEntry.query.trim();
-            const hasOperator = /(=|!=|<|>|<=|>=|~|!~|\b(IN|NOT\s+IN|IS|IS\s+NOT|AND|OR)\b)/i.test(trimmedQuery);
-            if (!hasOperator) {
-                Logger.warn(
-                    'Skipping JQL query execution: query appears incomplete (no operators found)',
-                    jqlEntry.siteId,
-                    jqlEntry.id,
-                    trimmedQuery,
-                );
-                return [];
-            }
-
-            const jqlSite = Container.siteManager.getSiteForId(ProductJira, jqlEntry.siteId);
-            if (jqlSite) {
-                const issues = (await issuesForJQL(jqlEntry.query, jqlSite)) as TreeViewIssue[];
-
-                issues.forEach((i) => {
-                    i.source = jqlEntry;
-                    i.children = [];
-                });
-
-                return issues;
-            }
+        const trimmedQuery = jqlEntry.query.trim();
+        const hasOperator = /(=|!=|<|>|<=|>=|~|!~|\b(IN|NOT\s+IN|IS|IS\s+NOT|AND|OR)\b)/i.test(trimmedQuery);
+        if (!hasOperator) {
+            Logger.warn(
+                'Skipping JQL query execution: query appears incomplete (no operators found)',
+                jqlEntry.siteId,
+                jqlEntry.id,
+                trimmedQuery,
+            );
+            return [];
+        }
+        const site = Container.siteManager.getSiteForId(ProductJira, jqlEntry.siteId);
+        if (site) {
+            return await fetchQueryIssues(jqlEntry.query, site, jqlEntry);
         }
     } catch (e) {
         if (isExpectedAuthError(e)) {
@@ -67,6 +71,11 @@ export async function executeJqlQuery(jqlEntry: JQLEntry): Promise<TreeViewIssue
     }
 
     return [];
+}
+
+async function fetchQueryIssues(query: string, site: DetailedSiteInfo, source: JQLEntry): Promise<TreeViewIssue[]> {
+    const issues = await issuesForJQL(query, site);
+    return issues.map((issue) => ({ ...issue, source, children: [] }));
 }
 
 export function getJiraIssueUri(issue: MinimalIssue<DetailedSiteInfo>): Uri {

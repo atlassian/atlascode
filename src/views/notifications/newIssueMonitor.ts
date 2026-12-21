@@ -1,7 +1,7 @@
 import { MinimalIssue } from '@atlassian-pi/jira-pi-common-models';
 import { format } from 'date-fns';
 import pSettle from 'p-settle';
-import { JQLEntry } from 'src/config/model';
+import { JQLEntry, savedFilterClause } from 'src/config/model';
 import { commands, window } from 'vscode';
 
 import { DetailedSiteInfo, ProductJira } from '../../atlclients/authInfo';
@@ -52,7 +52,8 @@ export class NewIssueMonitor {
                     (async () => {
                         const site = Container.siteManager.getSiteForId(ProductJira, entry.siteId);
                         if (site) {
-                            const issues = await issuesForJQL(this.addCreatedTimeToQuery(entry.query, ts), site);
+                            const query = entry.filterId ? savedFilterClause(entry.filterId) : entry.query;
+                            const issues = await issuesForJQL(this.addCreatedTimeToQuery(query, ts), site);
                             return { jqlName: entry.name, issues: issues };
                         }
                         return Promise.reject(`no site for id ${entry.siteId}`);

@@ -86,9 +86,11 @@ export const JQLListEditor: React.FunctionComponent<JQLListEditorProps> = memo((
 
     const handleFilterSave = useCallback((newFilters: JQLEntry[]) => {
         setInternalList((oldList) => {
-            const currentFilterIds = oldList.map((j) => j.filterId);
-
-            const newEntries = newFilters.filter((f) => !currentFilterIds.includes(f.filterId));
+            const newEntries = newFilters.filter(
+                (entry) =>
+                    !entry.filterId ||
+                    !oldList.some((old) => old.siteId === entry.siteId && old.filterId === entry.filterId),
+            );
 
             if (newEntries.length > 0) {
                 setDirtyList(true);

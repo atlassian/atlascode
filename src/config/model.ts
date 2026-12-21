@@ -113,6 +113,14 @@ export interface JQLEntry {
     filterId?: string;
 }
 
+/** Jira resolves the saved filter on its own site when evaluating this JQL clause. */
+export function savedFilterClause(filterId: string): string {
+    if (!/^\d+$/.test(filterId)) {
+        throw new Error('Expected a numeric Jira filter ID');
+    }
+    return `filter = ${filterId}`;
+}
+
 export interface BitbucketConfig {
     enabled: boolean;
     explorer: BitbucketExplorer;
