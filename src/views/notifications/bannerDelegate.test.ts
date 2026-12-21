@@ -105,7 +105,7 @@ describe('BannerDelegate', () => {
             expect(window.showInformationMessage).toHaveBeenCalledWith(comment.message, 'View TEST-1');
         });
 
-        it('skips a comment muted while queued without recording a display', async () => {
+        it('skips a comment muted while queued and shows the next one after re-enabling', async () => {
             const setting = jest.spyOn(configuration, 'get').mockReturnValue(true);
             queue(comment);
             setting.mockReturnValue(false);
@@ -115,6 +115,13 @@ describe('BannerDelegate', () => {
             expect(NotificationManagerImpl.getInstance().markBannerShown).not.toHaveBeenCalled();
             expect(notificationChangeEvent).not.toHaveBeenCalled();
             expect(setting).toHaveBeenCalledWith('jira.showCommentNotifications');
+
+            setting.mockReturnValue(true);
+            queue({ ...comment, id: 'next', message: 'Next Jira comment' });
+            await jest.advanceTimersByTimeAsync(SHORT_TIMEOUT);
+
+            expect(window.showInformationMessage).toHaveBeenCalledTimes(1);
+            expect(window.showInformationMessage).toHaveBeenCalledWith('Next Jira comment', 'View TEST-1');
         });
 
         it('still shows Bitbucket comments and Jira login prompts when Jira comments are muted', async () => {
