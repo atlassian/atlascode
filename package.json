@@ -57,7 +57,7 @@
         "lint": "eslint ./src ./e2e --ext .js,.jsx,.ts,.tsx --cache",
         "lint:fix": "eslint --fix ./src ./e2e --ext .js,.jsx,.ts,.tsx --cache",
         "compile": "npm run clean && npm run compile:react && npm run compile:extension",
-        "compile:extension": "NODE_OPTIONS=--openssl-legacy-provider webpack --mode production --config webpack.extension.prod.js --fail-on-warnings",
+        "compile:extension": "NODE_OPTIONS='--openssl-legacy-provider --max-old-space-size=4096' webpack --mode production --config webpack.extension.prod.js --fail-on-warnings",
         "compile:react": "NODE_OPTIONS=--openssl-legacy-provider webpack --mode production --config webpack.react.prod.js --fail-on-warnings",
         "postinstall": "cp ./scripts/githooks/* ./.git/hooks",
         "extension:clean": "rm -rf ./atlascode-*.vsix",
