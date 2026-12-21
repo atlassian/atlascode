@@ -3,6 +3,7 @@ import { commands, Uri, window } from 'vscode';
 import { notificationActionButtonClickedEvent, notificationChangeEvent } from '../../analytics';
 import { AnalyticsClient } from '../../analytics-node-client/src/client.min';
 import { extractPullRequestComponents } from '../../commands/bitbucket/pullRequest';
+import { configuration } from '../../config/configuration';
 import { Commands } from '../../constants';
 import { Container } from '../../container';
 import { parseJiraIssueKeys } from '../../jira/issueKeyParser';
@@ -78,6 +79,12 @@ export class BannerDelegate implements NotificationDelegate {
         this.pile.forEach((event) => {
             if (event.action === NotificationAction.Added) {
                 event.notifications.forEach((notification) => {
+                    if (
+                        notification.notificationType === NotificationType.JiraComment &&
+                        configuration.get<boolean>('jira.showCommentNotifications') === false
+                    ) {
+                        return;
+                    }
                     const { text, action } = this.makeAction(notification);
                     notificationPromises.push(this.showNotification(notification, text, action));
                 });
