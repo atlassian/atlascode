@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios';
+import axios from 'axios';
 import {
     commands,
     ConfigurationChangeEvent,
@@ -205,7 +205,8 @@ class JiraIssueQueryNode extends TreeItem {
             }
             this.searchableIssues = [];
             const transient =
-                isAxiosError(error) && ((error.request && !error.response) || (error.response?.status ?? 0) >= 500);
+                axios.isAxiosError(error) &&
+                ((error.request && !error.response) || (error.response?.status ?? 0) >= 500);
             if (transient && this.lastLoaded) {
                 return [createLabelItem('Jira is unreachable. Showing last loaded results.'), ...this.lastLoaded];
             }
