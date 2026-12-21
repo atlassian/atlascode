@@ -1,6 +1,7 @@
 import { Uri } from 'vscode';
 
 import { ProductJira } from '../../atlclients/authInfo';
+import { BannerDelegate } from './bannerDelegate';
 import { NotificationManagerImpl } from './notificationManager';
 import { AtlasCodeNotification, NotificationSurface, NotificationType } from './notificationManager';
 
@@ -49,6 +50,7 @@ describe('NotificationManagerImpl', () => {
 
     beforeEach(() => {
         notificationManager = NotificationManagerImpl.getInstance();
+        notificationManager.unregisterDelegate(BannerDelegate.getInstance());
         notificationManager.stopListening(); // Ensure no listeners are running between tests
     });
 
