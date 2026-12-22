@@ -5,6 +5,7 @@ import { BitbucketContext } from '../bitbucket/bbContext';
 import { clientForSite } from '../bitbucket/bbUtils';
 import { Container } from '../container';
 import { Logger } from '../logger';
+import { decodeFileContent } from '../util/encoding';
 import { PRFileDiffQueryParams } from './pullrequest/diffViewHelper';
 
 //This class is responsible for fetching the text of a specific version of a file which may not be on your machine
@@ -51,8 +52,10 @@ export class GitContentProvider implements vscode.TextDocumentContentProvider {
                 })(),
                 (async () => {
                     const bbApi = await clientForSite(site);
-                    const fileContent = await bbApi.pullrequests.getFileContent(site, commitHash, path);
-                    return fileContent;
+                    const fileBytes = await bbApi.pullrequests.getFileContent(site, commitHash, path);
+                    // Decode with the same `files.encoding` setting the git extension uses for `scm.show`,
+                    // so the result doesn't depend on which of the two sources wins the race
+                    return decodeFileContent(fileBytes, this.resourceUriFor(repoUri, path));
                 })(),
             ]);
         } catch {
@@ -62,5 +65,14 @@ export class GitContentProvider implements vscode.TextDocumentContentProvider {
         }
 
         return content || '';
+    }
+
+    // The local workspace URI of the file, used to look up resource-scoped settings like `files.encoding`
+    private resourceUriFor(repoUri: string, path: string): vscode.Uri | undefined {
+        try {
+            return vscode.Uri.joinPath(vscode.Uri.parse(repoUri), path);
+        } catch {
+            return undefined;
+        }
     }
 }
