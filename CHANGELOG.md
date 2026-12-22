@@ -11,6 +11,7 @@
 
 ### Bug Fixes
 
+- **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 
 ## What's new in 4.0.34

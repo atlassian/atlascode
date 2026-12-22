@@ -66,6 +66,10 @@ describe('parseJiraIssueKeys', () => {
         expect(result).toEqual(['ABC-123', 'XYZ-456']);
     });
 
+    it('extracts an issue key after an underscore in a branch name', () => {
+        expect(parseJiraIssueKeys('feature_ABC-123')).toEqual(['ABC-123']);
+    });
+
     it('should handle issue keys with numeric project identifiers', () => {
         const text = 'Working on 123-456 and ABC-789';
         const result = parseJiraIssueKeys(text);
