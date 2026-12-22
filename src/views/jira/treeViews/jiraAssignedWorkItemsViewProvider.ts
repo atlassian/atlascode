@@ -29,7 +29,7 @@ import { BadgeDelegate } from '../../notifications/badgeDelegate';
 import { JiraNotifier } from '../../notifications/jiraNotifier';
 import { RefreshTimer } from '../../RefreshTimer';
 import { SearchJiraHelper } from '../searchJiraHelper';
-import { executeJqlQuery, JiraIssueNode, loginToJiraMessageNode, TreeViewIssue } from './utils';
+import { buildIssueTree, executeJqlQuery, JiraIssueNode, loginToJiraMessageNode, TreeViewIssue } from './utils';
 
 const AssignedWorkItemsViewProviderId = AssignedJiraItemsViewId;
 const RefreshCumulativeJqlFetchEventName = 'ui.jira.jqlFetch.update.lcp';
@@ -143,13 +143,14 @@ export class AssignedWorkItemsViewProvider
         }
 
         if (this._filteredIssuesResolve) {
+            const resolve = this._filteredIssuesResolve;
+            this._filteredIssuesResolve = null;
             if (issues && issues.length > 0) {
                 SearchJiraHelper.setIssues(issues, AssignedWorkItemsViewProviderId);
-                this._filteredIssuesResolve(this.buildTreeItemsFromIssues(issues));
+                this.buildTreeItemsFromIssues(issues).then(resolve);
             } else {
-                this._filteredIssuesResolve([]);
+                resolve([]);
             }
-            this._filteredIssuesResolve = null;
         }
 
         this._onDidChangeTreeData.fire();
@@ -235,7 +236,7 @@ export class AssignedWorkItemsViewProvider
                 SearchJiraHelper.appendIssues(issues, AssignedWorkItemsViewProviderId);
                 this._jiraNotifier.ignoreAssignedIssues(issues);
 
-                this._initChildren.push(...this.buildTreeItemsFromIssues(issues));
+                this._initChildren.push(...(await this.buildTreeItemsFromIssues(issues)));
                 break;
             }
 
@@ -274,7 +275,7 @@ export class AssignedWorkItemsViewProvider
         }
     }
 
-    private buildTreeItemsFromIssues(issues?: TreeViewIssue[]): TreeItem[] {
+    private async buildTreeItemsFromIssues(issues?: TreeViewIssue[]): Promise<TreeItem[]> {
         if (!issues || issues.length === 0) {
             return [];
         }
@@ -286,12 +287,23 @@ export class AssignedWorkItemsViewProvider
             uniqueAssignees.add(assigneeKey);
         }
 
-        return uniqueAssignees.size > 1
-            ? this.buildGroupedTreeItems(issues)
-            : issues.map((issue) => new JiraIssueNode(JiraIssueNode.NodeType.JiraAssignedIssuesNode, issue));
+        if (uniqueAssignees.size > 1) {
+            return this.buildGroupedTreeItems(issues);
+        }
+
+        const roots = await this.nestIfEnabled(issues, AssignedWorkItemsViewProviderId);
+        return roots.map((issue) => new JiraIssueNode(JiraIssueNode.NodeType.JiraAssignedIssuesNode, issue));
     }
 
-    private buildGroupedTreeItems(issues: TreeViewIssue[]): TreeItem[] {
+    // Nests sub-tasks under tasks and tasks under epics when "Group issues by epic" is on.
+    // `parentSourceId` must be unique per list so that a parent shown in several lists gets a unique tree item id.
+    private nestIfEnabled(issues: TreeViewIssue[], parentSourceId: string): Promise<TreeViewIssue[]> {
+        return Container.config.jira.explorer.nestSubtasks
+            ? buildIssueTree(issues, { id: parentSourceId })
+            : Promise.resolve(issues);
+    }
+
+    private async buildGroupedTreeItems(issues: TreeViewIssue[]): Promise<TreeItem[]> {
         const issuesByAssignee = new Map<string, TreeViewIssue[]>();
 
         for (const issue of issues) {
@@ -304,14 +316,18 @@ export class AssignedWorkItemsViewProvider
             issuesByAssignee.get(assigneeKey)!.push(issue);
         }
 
-        const groupNodes: TreeItem[] = [];
-        for (const [, assigneeIssues] of issuesByAssignee.entries()) {
-            const assignee = assigneeIssues[0] ? (assigneeIssues[0] as any).assignee : null;
-            const assigneeName = assignee?.displayName || assignee?.name || 'No assignee';
+        const groupNodes: TreeItem[] = await Promise.all(
+            Array.from(issuesByAssignee.entries()).map(async ([assigneeKey, assigneeIssues]) => {
+                const assignee = assigneeIssues[0] ? (assigneeIssues[0] as any).assignee : null;
+                const assigneeName = assignee?.displayName || assignee?.name || 'No assignee';
 
-            const groupNode = new AssigneeGroupNode(assigneeName, assigneeIssues.length, assigneeIssues);
-            groupNodes.push(groupNode);
-        }
+                const roots = await this.nestIfEnabled(
+                    assigneeIssues,
+                    `${AssignedWorkItemsViewProviderId}_${assigneeKey}`,
+                );
+                return new AssigneeGroupNode(assigneeName, assigneeIssues.length, roots);
+            }),
+        );
 
         groupNodes.sort((a, b) => {
             const aLabel = a.label?.toString() || '';

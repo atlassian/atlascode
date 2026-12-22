@@ -13,6 +13,7 @@ import { RefreshTimer } from '../../../views/RefreshTimer';
 import { BadgeDelegate } from '../../notifications/badgeDelegate';
 import { JiraNotifier } from '../../notifications/jiraNotifier';
 import { AssignedWorkItemsViewProvider } from './jiraAssignedWorkItemsViewProvider';
+import { JiraIssueNode, TreeViewIssue } from './utils';
 
 function sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms || 1));
@@ -61,6 +62,19 @@ const mockedIssue3 = forceCastTo<MinimalIssue<DetailedSiteInfo>>({
     children: [],
 });
 
+jest.mock('../../../jira/fetchIssue', () => ({
+    fetchMinimalIssue: (key: string) =>
+        Promise.resolve({
+            key,
+            isEpic: false,
+            summary: `${key} summary`,
+            status: { name: 'statusName', statusCategory: { name: 'To Do' } },
+            priority: { name: 'priorityName' },
+            siteDetails: { id: 'siteDetailsId', baseLinkUrl: '/siteDetails/' },
+            issuetype: { iconUrl: '/issueType/' },
+            subtasks: [],
+        }),
+}));
 jest.mock('../../notifications/badgeDelegate');
 jest.mock('../../notifications/jiraNotifier');
 jest.mock('../searchJiraHelper');
@@ -523,17 +537,17 @@ describe('AssignedWorkItemsViewProvider', () => {
 // Additional tests for AssignedWorkItemsViewProvider methods
 describe('AssignedWorkItemsViewProvider - Additional Method Tests', () => {
     describe('static methods', () => {
-        it('should test buildTreeItemsFromIssues with undefined', () => {
+        it('should test buildTreeItemsFromIssues with undefined', async () => {
             const provider = new AssignedWorkItemsViewProvider();
-            const result = (provider as any).buildTreeItemsFromIssues(undefined);
+            const result = await (provider as any).buildTreeItemsFromIssues(undefined);
             expect(result).toEqual([]);
             provider.dispose();
         });
 
-        it('should test buildTreeItemsFromIssues with issues', () => {
+        it('should test buildTreeItemsFromIssues with issues', async () => {
             const provider = new AssignedWorkItemsViewProvider();
             const mockIssues = [mockedIssue1];
-            const result = (provider as any).buildTreeItemsFromIssues(mockIssues);
+            const result = await (provider as any).buildTreeItemsFromIssues(mockIssues);
             expect(result).toHaveLength(1);
             provider.dispose();
         });
@@ -553,5 +567,68 @@ describe('AssignedWorkItemsViewProvider - Additional Method Tests', () => {
             expect(typeof provider.focus).toBe('function');
             provider.dispose();
         });
+    });
+});
+
+describe('AssignedWorkItemsViewProvider - Group issues by epic', () => {
+    let provider: AssignedWorkItemsViewProvider;
+
+    function issue(key: string, parentKey?: string, accountId?: string): TreeViewIssue {
+        return forceCastTo<TreeViewIssue>({
+            ...mockedIssue1,
+            key,
+            summary: `${key} summary`,
+            parentKey,
+            assignee: accountId ? { accountId, displayName: accountId } : undefined,
+            children: [],
+        });
+    }
+
+    async function getTree(issues: TreeViewIssue[]): Promise<vscode.TreeItem[]> {
+        provider.setFilteredIssues(issues);
+        return provider.getChildren();
+    }
+
+    beforeEach(() => {
+        jest.spyOn(window, 'createTreeView').mockReturnValue(mockedTreeView as any);
+        provider = new AssignedWorkItemsViewProvider();
+    });
+
+    afterEach(() => {
+        provider.dispose();
+        (Container.config.jira.explorer as any).nestSubtasks = undefined;
+        jest.restoreAllMocks();
+    });
+
+    it('nests issues under their epic, fetching the epic, when the setting is on', async () => {
+        (Container.config.jira.explorer as any).nestSubtasks = true;
+        const issues = [issue('AXON-1', 'EPIC-1'), issue('AXON-2'), issue('AXON-3', 'EPIC-1')];
+
+        const roots = await getTree(issues);
+
+        expect(roots.map((r) => r.label)).toEqual(['AXON-2', 'EPIC-1']);
+        const epicChildren = await (roots[1] as JiraIssueNode).getChildren();
+        expect(epicChildren.map((c) => c.label)).toEqual(['AXON-1', 'AXON-3']);
+        expect(issues[0].children).toEqual([]); // input not mutated
+    });
+
+    it('keeps the list flat when the setting is off', async () => {
+        (Container.config.jira.explorer as any).nestSubtasks = false;
+
+        const roots = await getTree([issue('AXON-1', 'EPIC-1'), issue('AXON-2')]);
+
+        expect(roots.map((r) => r.label)).toEqual(['AXON-1', 'AXON-2']);
+    });
+
+    it('nests within each assignee group, with unique ids for an epic shown in several groups', async () => {
+        (Container.config.jira.explorer as any).nestSubtasks = true;
+
+        const groups = await getTree([issue('AXON-1', 'EPIC-1', 'alice'), issue('AXON-2', 'EPIC-1', 'bob')]);
+
+        expect(groups).toHaveLength(2);
+        const epics = (await Promise.all(groups.map((g) => provider.getChildren(g)))).flat();
+        expect(epics.map((e) => e.label)).toEqual(['EPIC-1', 'EPIC-1']);
+        expect(epics[0].id).not.toEqual(epics[1].id);
+        expect(groups[0].label).toBe('alice (1)');
     });
 });
