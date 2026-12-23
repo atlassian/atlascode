@@ -828,17 +828,17 @@ export class CloudPullRequestApi implements PullRequestApi {
         return this.convertDataToComment(data, site, commitHash);
     }
 
-    async getFileContent(site: BitbucketSite, commitHash: string, path: string): Promise<string> {
+    async getFileContent(site: BitbucketSite, commitHash: string, path: string): Promise<Uint8Array> {
         const { ownerSlug, repoSlug } = site;
 
         const cacheKey = `${site.ownerSlug}::${site.repoSlug}::${commitHash}::${path}`;
-        const cachedValue = this.fileContentCache.getItem<string>(cacheKey);
+        const cachedValue = this.fileContentCache.getItem<Uint8Array>(cacheKey);
         if (cachedValue) {
             return cachedValue;
         }
 
         const url = `/repositories/${ownerSlug}/${repoSlug}/src/${commitHash}/${encodePathParts(path)}`;
-        const { data } = await this.client.getRaw(url);
+        const { data } = await this.client.getRawBytes(url);
 
         this.fileContentCache.setItem(cacheKey, data, 5 * Time.MINUTES);
 

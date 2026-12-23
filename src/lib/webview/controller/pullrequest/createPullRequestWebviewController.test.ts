@@ -187,6 +187,7 @@ describe('CreatePullRequestWebviewController', () => {
             fetchUsers: jest.fn(),
             fetchIssue: jest.fn(),
             fetchDetails: jest.fn(),
+            fetchDescriptionTemplate: jest.fn().mockResolvedValue(undefined),
             openDiff: jest.fn(),
             create: jest.fn(),
         };
@@ -405,10 +406,60 @@ describe('CreatePullRequestWebviewController', () => {
                 });
 
                 expect(mockApi.fetchDetails).toHaveBeenCalledWith(mockWorkspaceRepo, sourceBranch, destinationBranch);
+                expect(mockApi.fetchDescriptionTemplate).toHaveBeenCalledWith(mockWorkspaceRepo, sourceBranch);
                 expect(mockMessagePoster).toHaveBeenCalledWith({
                     type: CreatePullRequestMessageType.UpdateDetails,
                     commits: mockCommits,
                     fileDiffs: mockFileDiffs,
+                    descriptionTemplate: undefined,
+                });
+            });
+
+            it('should include the description template from the source branch', async () => {
+                const mockCommits = [createMockCommit()];
+                const mockFileDiffs = [createMockFileDiff()];
+                const sourceBranch = createMockBranch({ name: 'feature' });
+                const destinationBranch = createMockBranch({ name: 'main' });
+
+                mockApi.fetchDetails.mockResolvedValue([mockCommits, mockFileDiffs]);
+                mockApi.fetchDescriptionTemplate.mockResolvedValue('## Changes\n{{commit_messages}}');
+
+                await controller.onMessageReceived({
+                    type: CreatePullRequestActionType.FetchDetails,
+                    sourceBranch,
+                    destinationBranch,
+                });
+
+                expect(mockMessagePoster).toHaveBeenCalledWith({
+                    type: CreatePullRequestMessageType.UpdateDetails,
+                    commits: mockCommits,
+                    fileDiffs: mockFileDiffs,
+                    descriptionTemplate: '## Changes\n{{commit_messages}}',
+                });
+            });
+
+            it('should still post details when reading the description template fails', async () => {
+                const mockCommits = [createMockCommit()];
+                const mockFileDiffs = [createMockFileDiff()];
+                const sourceBranch = createMockBranch({ name: 'feature' });
+                const destinationBranch = createMockBranch({ name: 'main' });
+
+                mockApi.fetchDetails.mockResolvedValue([mockCommits, mockFileDiffs]);
+                mockApi.fetchDescriptionTemplate.mockRejectedValue(new Error('git failed'));
+
+                await controller.onMessageReceived({
+                    type: CreatePullRequestActionType.FetchDetails,
+                    sourceBranch,
+                    destinationBranch,
+                });
+
+                expect(mockLogger.warn).toHaveBeenCalled();
+                expect(mockLogger.error).not.toHaveBeenCalled();
+                expect(mockMessagePoster).toHaveBeenCalledWith({
+                    type: CreatePullRequestMessageType.UpdateDetails,
+                    commits: mockCommits,
+                    fileDiffs: mockFileDiffs,
+                    descriptionTemplate: undefined,
                 });
             });
 

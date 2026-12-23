@@ -20,6 +20,7 @@ export interface CreatePullRequestActionApi {
         sourceBranch: Branch,
         destinationBranch: Branch,
     ): Promise<[Commit[], FileDiff[]]>;
+    fetchDescriptionTemplate(wsRepo: WorkspaceRepo, sourceBranch: Branch): Promise<string | undefined>;
     openDiff(fileDiff: FileDiff): void;
     create(data: SubmitCreateRequestAction): Promise<PullRequest>;
 }
