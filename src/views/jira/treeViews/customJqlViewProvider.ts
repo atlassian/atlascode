@@ -204,20 +204,19 @@ class JiraIssueQueryNode extends TreeItem {
                 throw error;
             }
             this.searchableIssues = [];
-            const transient =
-                axios.isAxiosError(error) &&
-                ((error.request && !error.response) || (error.response?.status ?? 0) >= 500);
-            if (transient && this.lastLoaded) {
-                return [createLabelItem('Jira is unreachable. Showing last loaded results.'), ...this.lastLoaded];
+            if (axios.isAxiosError(error)) {
+                const status = error.response?.status;
+                if (status === 429 || (error.request && !error.response) || (status !== undefined && status >= 500)) {
+                    const reason = status === 429 ? 'Jira rate limit reached.' : 'Jira is unreachable.';
+                    if (this.lastLoaded) {
+                        return [createLabelItem(`${reason} Showing last loaded results.`), ...this.lastLoaded];
+                    }
+                    const retry = status === 429 ? 'Try again later.' : 'Refresh to retry.';
+                    return [createLabelItem(`${reason} ${retry}`)];
+                }
             }
             this.lastLoaded = undefined;
-            return [
-                createLabelItem(
-                    transient
-                        ? 'Jira is unreachable. Refresh to retry.'
-                        : 'Saved Jira filter unavailable. Check the filter and your access in Jira.',
-                ),
-            ];
+            return [createLabelItem('Saved Jira filter unavailable. Check the filter and your access in Jira.')];
         } finally {
             this.loading = false;
             this.updateSearchIndex();

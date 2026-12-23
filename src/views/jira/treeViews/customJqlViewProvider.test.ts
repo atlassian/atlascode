@@ -191,6 +191,27 @@ describe('CustomJqlViewProvider', () => {
             expect(await load()).toEqual(['Jira is unreachable. Refresh to retry.']);
         });
 
+        it('keeps cached results while rate limited and replaces them on the next successful refresh', async () => {
+            jest.spyOn(Container.jqlManager, 'enabledJQLEntries').mockReturnValue([
+                { ...mockJqlEntries[0], filterId: '42' },
+            ]);
+            const rateLimited = { isAxiosError: true, response: { status: 429 } };
+            executeJqlQueryMock
+                .mockRejectedValueOnce(rateLimited)
+                .mockResolvedValueOnce([getMockedIssue('AXON-1', 'Done')])
+                .mockRejectedValueOnce(rateLimited)
+                .mockResolvedValueOnce([getMockedIssue('AXON-2', 'Done')]);
+            provider = new CustomJQLViewProvider();
+            const load = async () => {
+                const [node] = await provider!.getChildren();
+                return (await provider!.getChildren(node)).map((item) => item.label);
+            };
+            expect(await load()).toEqual(['Jira rate limit reached. Try again later.']);
+            expect(await load()).toEqual(['AXON-1']);
+            expect(await load()).toEqual(['Jira rate limit reached. Showing last loaded results.', 'AXON-1']);
+            expect(await load()).toEqual(['AXON-2']);
+        });
+
         it('should return the list of custom JQLs as tree nodes', async () => {
             jest.spyOn(Container.jqlManager, 'enabledJQLEntries');
 
