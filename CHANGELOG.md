@@ -4,15 +4,18 @@
 
 ### Improvements
 
+- **Jira**: Turn off `atlascode.jira.showCommentNotifications` to hide comment pop-ups while keeping unread badges.
 - **Bitbucket**: Pull request reviewer avatars now show approvers first and keep a consistent order across refreshes.
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
 - **Jira**: Removed the `atlascode-enable-ai-suggestions-new` feature gate. AI work item suggestions in the Create Work Item view are now controlled only by the `atlascode.issueSuggestion.enabled` setting and site availability.
+- **Bitbucket**: The Create Pull Request page now pre-fills the description from the repository's `.bitbucket/pull_request_template.md` on the source branch, expanding `{{commit_messages}}` into a list of commits, like Bitbucket's web UI does.
 
 ### Bug Fixes
 
 - **Jira**: Imported filters follow changes to the saved filter in Jira. Choose **Make a local copy** when importing to keep an editable snapshot.
-
+- **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
+- **Bitbucket**: Pull request diffs now always respect the `files.encoding` setting (e.g. `windows1252`). Previously, file contents fetched from Bitbucket instead of the local git repository were always decoded as UTF-8, so accented characters could display incorrectly depending on which source responded first.
 
 ## What's new in 4.0.34
 

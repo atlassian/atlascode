@@ -42,6 +42,7 @@ import { BranchWarning } from './BranchWarning';
 import { Commits } from './Commits';
 import { CreatePullRequestControllerContext, useCreatePullRequestController } from './createPullRequestController';
 import { DiffList } from './DiffList';
+import { buildPullRequestDescription } from './pullRequestDescription';
 import UserPicker from './UserPicker';
 
 const useStyles = makeStyles((theme: Theme) => ({
@@ -265,14 +266,16 @@ const CreatePullRequestPage: React.FunctionComponent = () => {
         // for multiple commits, use the source branch name
         if (state.commits.length === 1) {
             setTitle(state.commits[0].message!.split('\n', 1)[0].trim());
-            setSummary(
-                `${state.commits[0].message!.substring(state.commits[0].message!.indexOf('\n') + 1).trimLeft()}`,
-            );
         } else if (state.commits.length > 1) {
             setTitle(sourceBranch.name!);
-            setSummary(`${state.commits.map((c) => `* ${c.message.trimRight()}`).join('\n\n')}`);
         }
-    }, [sourceBranch.name, state.commits]);
+
+        // use the repo's description template if the source branch has one, otherwise describe the commits
+        const description = buildPullRequestDescription(state.commits, state.descriptionTemplate);
+        if (description !== undefined) {
+            setSummary(description);
+        }
+    }, [sourceBranch.name, state.commits, state.descriptionTemplate]);
 
     return (
         <CreatePullRequestControllerContext.Provider value={controller}>
