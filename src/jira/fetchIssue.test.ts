@@ -2,6 +2,7 @@ import { createIssueUI, editIssueUI } from '@atlassian-pi/jira-metaui-client';
 import { DEFAULT_API_VERSION } from '@atlassian-pi/jira-pi-client';
 import * as jiraPiCommonModels from '@atlassian-pi/jira-pi-common-models';
 import { MinimalIssue } from '@atlassian-pi/jira-pi-common-models';
+import { Fields } from '@atlassian-pi/jira-pi-meta-models';
 import { expansionCastTo } from 'testsutil';
 
 import { DetailedSiteInfo } from '../atlclients/authInfo';
@@ -13,6 +14,7 @@ import {
     fetchMinimalIssue,
     getCachedIssue,
     getCachedOrFetchMinimalIssue,
+    normalizeIssueLinkListFields,
 } from './fetchIssue';
 
 // Mock dependencies
@@ -213,23 +215,17 @@ describe('fetchIssue', () => {
             expect(result).toEqual({ fields: [] });
         });
 
-        it('should replace non-list values of issue-link list fields with an empty list', async () => {
+        it('should give editIssueUI a client that normalizes getIssue and passes other calls through', async () => {
             (Container.jiraSettingsManager.getAllFieldsForSite as jest.Mock).mockResolvedValue({
                 issuelinks: { id: 'issuelinks', schema: { type: 'array', items: 'issuelinks' } },
-                subtasks: { id: 'subtasks', schema: { type: 'array', items: 'issuelinks' } },
-                summary: { id: 'summary', schema: { type: 'string' } },
             });
-            const links = [{ id: '1' }];
-            mockClient.getIssue.mockResolvedValue({
-                fields: { issuelinks: {}, subtasks: links, summary: 'Test issue' },
-            });
+            mockClient.getIssue.mockResolvedValue({ fields: { issuelinks: {} } });
 
             await fetchEditIssueUI(mockMinimalIssue);
             const client = (editIssueUI as jest.Mock).mock.calls[0][1];
 
-            expect(await client.getIssue(mockIssueKey, ['*all'])).toEqual({
-                fields: { issuelinks: [], subtasks: links, summary: 'Test issue' },
-            });
+            expect(await client.getIssue(mockIssueKey, ['*all'])).toEqual({ fields: { issuelinks: [] } });
+            expect(mockClient.getIssue).toHaveBeenCalledWith(mockIssueKey, ['*all']);
         });
 
         it('should extract project key correctly from issue key', async () => {
@@ -246,6 +242,34 @@ describe('fetchIssue', () => {
                 issueWithComplexKey.siteDetails,
             );
             expect(result).toEqual({ fields: [] });
+        });
+    });
+
+    describe('normalizeIssueLinkListFields', () => {
+        const fields = {
+            issuelinks: { id: 'issuelinks', schema: { type: 'array', items: 'issuelinks' } },
+            customfield_1: { id: 'customfield_1', schema: { type: 'issuelinks' } },
+            subtasks: { id: 'subtasks', schema: { type: 'array', items: 'issuelinks' } },
+            summary: { id: 'summary', schema: { type: 'string' } },
+            noSchema: { id: 'noSchema' },
+        } as unknown as Fields;
+
+        it('should replace non-list values of issue-link list fields with an empty list', () => {
+            const links = [{ id: '1' }];
+            const res = {
+                fields: { issuelinks: {}, customfield_1: 'x', subtasks: links, summary: 'Test', noSchema: {} },
+            };
+
+            expect(normalizeIssueLinkListFields(res, fields)).toEqual({
+                fields: { issuelinks: [], customfield_1: [], subtasks: links, summary: 'Test', noSchema: {} },
+            });
+        });
+
+        it('should leave null and missing values alone', () => {
+            expect(normalizeIssueLinkListFields({ fields: { issuelinks: null } }, fields)).toEqual({
+                fields: { issuelinks: null },
+            });
+            expect(normalizeIssueLinkListFields(undefined, fields)).toBeUndefined();
         });
     });
 

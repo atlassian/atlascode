@@ -6,7 +6,7 @@ import {
     minimalIssueFromJsonObject,
     MinimalORIssueLink,
 } from '@atlassian-pi/jira-pi-common-models';
-import { CreateMetaTransformerResult } from '@atlassian-pi/jira-pi-meta-models';
+import { CreateMetaTransformerResult, Fields } from '@atlassian-pi/jira-pi-meta-models';
 
 import { DetailedSiteInfo } from '../atlclients/authInfo';
 import { Container } from '../container';
@@ -70,23 +70,36 @@ export async function fetchEditIssueUI(issue: MinimalIssue<DetailedSiteInfo>): P
             issue.siteDetails,
         ),
     ]);
-    // The transformer calls .map() on every issue-link list field, so a non-list value breaks the whole issue view.
-    const safeClient: typeof client = Object.create(client);
-    safeClient.getIssue = async (...args: Parameters<typeof client.getIssue>) => {
-        const res = await client.getIssue(...args);
-        for (const [key, field] of Object.entries(fields)) {
-            const schema = (field as any)?.schema;
-            const value = res?.fields?.[key];
-            if (
-                (schema?.type === 'issuelinks' || schema?.items === 'issuelinks') &&
-                value !== null &&
-                value !== undefined &&
-                !Array.isArray(value)
-            ) {
-                res.fields[key] = [];
+    // Hand the transformer a client whose getIssue result is normalized; every other member goes to the real client.
+    const safeClient = new Proxy(client, {
+        get(target, prop) {
+            if (prop === 'getIssue') {
+                return async (...args: Parameters<typeof client.getIssue>) =>
+                    normalizeIssueLinkListFields(await target.getIssue(...args), fields);
             }
-        }
-        return res;
-    };
+            const value = Reflect.get(target, prop, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    });
     return await editIssueUI(issue, safeClient, DEFAULT_API_VERSION, { fields, issueLinkTypes, issueCreateMetadata });
+}
+
+/**
+ * The metaui transformer calls .map() on every issue-link list field, so a value that is neither
+ * empty nor a list breaks the whole issue view. Such values are replaced with an empty list.
+ * Can be removed once the transformer guards this itself.
+ */
+export function normalizeIssueLinkListFields(issueResponse: any, fields: Fields): any {
+    for (const [key, field] of Object.entries(fields)) {
+        const value = issueResponse?.fields?.[key];
+        if (
+            (field.schema?.type === 'issuelinks' || field.schema?.items === 'issuelinks') &&
+            value !== null &&
+            value !== undefined &&
+            !Array.isArray(value)
+        ) {
+            issueResponse.fields[key] = [];
+        }
+    }
+    return issueResponse;
 }
