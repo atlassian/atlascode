@@ -1319,6 +1319,12 @@
                     "description": "Enables Jira Functionality",
                     "scope": "window"
                 },
+                "atlascode.jira.showCommentNotifications": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Show pop-up notifications for Jira comments. Unread badges remain visible when disabled.",
+                    "scope": "window"
+                },
                 "atlascode.jira.startWorkBranchTemplate.customTemplate": {
                     "type": "string",
                     "default": "{{{prefix}}}{{{issueKey}}}-{{{summary}}}",
