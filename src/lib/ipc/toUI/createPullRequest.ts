@@ -78,6 +78,8 @@ export interface UpdateIssueMessage {
 export interface UpdateDetailsMessage {
     commits: Commit[];
     fileDiffs: FileDiff[];
+    /** Pull request description template from the source branch, if the repo defines one */
+    descriptionTemplate?: string;
 }
 
 export interface FetchUsersResponseMessage {

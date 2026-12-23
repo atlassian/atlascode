@@ -6,11 +6,11 @@ import { viewScreenEvent } from '../../analytics';
 import { Commands } from '../../constants';
 import { Container } from '../../container';
 import { issueForKey } from '../../jira/issueForKey';
-import { IssueKeyRegEx } from '../../jira/issueKeyParser';
+import { HoverIssueKeyRegEx } from '../../jira/issueKeyParser';
 
 export class IssueHoverProvider implements HoverProvider {
     async provideHover(doc: vscode.TextDocument, position: vscode.Position) {
-        const range = doc.getWordRangeAtPosition(position, IssueKeyRegEx);
+        const range = doc.getWordRangeAtPosition(position, HoverIssueKeyRegEx);
         if (range === undefined || range.isEmpty) {
             return null;
         }

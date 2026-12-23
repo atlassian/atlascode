@@ -53,6 +53,7 @@ export interface CreatePullRequestState extends CreatePullRequestInitMessage {
     issue: MinimalIssue<DetailedSiteInfo> | undefined;
     commits: Commit[];
     fileDiffs: FileDiff[];
+    descriptionTemplate?: string;
     isSomethingLoading: boolean;
 }
 
@@ -61,6 +62,7 @@ const emptyState: CreatePullRequestState = {
     issue: undefined,
     commits: [],
     fileDiffs: [],
+    descriptionTemplate: undefined,
     isSomethingLoading: false,
 };
 
@@ -76,7 +78,10 @@ enum CreatePullRequestUIActionType {
 type CreatePullRequestUIAction =
     | ReducerAction<CreatePullRequestUIActionType.Init, { data: CreatePullRequestInitMessage }>
     | ReducerAction<CreatePullRequestUIActionType.UpdateIssue, { data: MinimalIssue<DetailedSiteInfo> }>
-    | ReducerAction<CreatePullRequestUIActionType.UpdateCommits, { data: { commits: Commit[]; fileDiffs: FileDiff[] } }>
+    | ReducerAction<
+          CreatePullRequestUIActionType.UpdateCommits,
+          { data: { commits: Commit[]; fileDiffs: FileDiff[]; descriptionTemplate?: string } }
+      >
     | ReducerAction<CreatePullRequestUIActionType.LocalChange, { data: Partial<CreatePullRequestState> }>
     | ReducerAction<CreatePullRequestUIActionType.Loading, {}>;
 
@@ -103,6 +108,7 @@ function reducer(state: CreatePullRequestState, action: CreatePullRequestUIActio
                 ...state,
                 commits: action.data.commits,
                 fileDiffs: action.data.fileDiffs,
+                descriptionTemplate: action.data.descriptionTemplate,
             };
         }
         case CreatePullRequestUIActionType.LocalChange: {
