@@ -114,15 +114,18 @@ export class CreatePullRequestWebviewController implements WebviewController<Wor
                 break;
             case CreatePullRequestActionType.FetchDetails:
                 try {
-                    const [commits, fileDiffs] = await this.api.fetchDetails(
-                        this.initData,
-                        msg.sourceBranch,
-                        msg.destinationBranch,
-                    );
+                    const [[commits, fileDiffs], descriptionTemplate] = await Promise.all([
+                        this.api.fetchDetails(this.initData, msg.sourceBranch, msg.destinationBranch),
+                        this.api.fetchDescriptionTemplate(this.initData, msg.sourceBranch).catch((e) => {
+                            this.logger.warn(`Unable to read pull request description template: ${formatError(e)}`);
+                            return undefined;
+                        }),
+                    ]);
                     this.postMessage({
                         type: CreatePullRequestMessageType.UpdateDetails,
                         commits,
                         fileDiffs,
+                        descriptionTemplate,
                     });
                 } catch (e) {
                     this.logger.error(e, 'Error fetching commits');

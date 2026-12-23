@@ -233,6 +233,25 @@ describe('HTTPClient', () => {
         });
     });
 
+    describe('getRawBytes', () => {
+        it('should request an arraybuffer so the body is not decoded as UTF-8', async () => {
+            const urlSlug = '/raw-data';
+            mockTransport.mockResolvedValue({
+                data: new Uint8Array([0x63, 0x61, 0x66, 0xe9]).buffer,
+                headers: {},
+            });
+
+            const result = await httpClient.getRawBytes(urlSlug, { at: 'abc' });
+
+            expect(mockTransport).toHaveBeenCalledWith(`${baseUrl}${urlSlug}?at=abc`, {
+                method: 'GET',
+                responseType: 'arraybuffer',
+            });
+            expect(Buffer.isBuffer(result.data)).toBe(true);
+            expect([...result.data]).toEqual([0x63, 0x61, 0x66, 0xe9]);
+        });
+    });
+
     describe('getArrayBuffer', () => {
         it('should perform GET request with arraybuffer response type', async () => {
             const urlSlug = '/binary-data';

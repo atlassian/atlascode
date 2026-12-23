@@ -20,6 +20,9 @@ import { Shell } from '../../util/shell';
 import { FileDiffQueryParams } from '../../views/pullrequest/diffViewHelper';
 import { PullRequestNodeDataProvider } from '../../views/pullRequestNodeDataProvider';
 
+/** Path Bitbucket reads pull request description templates from, relative to the repo root */
+export const PULL_REQUEST_TEMPLATE_PATH = '.bitbucket/pull_request_template.md';
+
 export class VSCCreatePullRequestActionApi implements CreatePullRequestActionApi {
     constructor(private cancellationManager: CancellationManager) {}
 
@@ -157,6 +160,37 @@ export class VSCCreatePullRequestActionApi implements CreatePullRequestActionApi
         const fileDiffs = await this.generateDiff(wsRepo, destinationBranch, sourceBranch);
 
         return [commits, fileDiffs];
+    }
+
+    /**
+     * Reads the pull request description template from the source branch, mirroring Bitbucket's
+     * `.bitbucket/pull_request_template.md` support. Returns `undefined` if the branch has no template,
+     * and throws if git fails for any other reason (bad ref, corrupt repo, etc.).
+     */
+    async fetchDescriptionTemplate(wsRepo: WorkspaceRepo, sourceBranch: Branch): Promise<string | undefined> {
+        const ref = sourceBranch.commit || sourceBranch.name;
+        if (!ref) {
+            return undefined;
+        }
+
+        const shell = new Shell(Uri.parse(wsRepo.rootUri).fsPath);
+
+        // `ls-tree` exits 0 with no output when the path is missing, but fails for a bad ref or broken repo,
+        // so a missing template can be told apart from a real git error without parsing (localized) stderr.
+        const listing = await shell.exec('git', 'ls-tree', '--name-only', ref, '--', PULL_REQUEST_TEMPLATE_PATH);
+        if (listing.code !== 0) {
+            throw new Error(`Unable to look up ${PULL_REQUEST_TEMPLATE_PATH} on ${ref}: ${listing.stderr.trim()}`);
+        }
+        if (listing.stdout.trim().length === 0) {
+            return undefined;
+        }
+
+        const result = await shell.exec('git', 'show', `${ref}:${PULL_REQUEST_TEMPLATE_PATH}`);
+        if (result.code !== 0) {
+            throw new Error(`Unable to read ${PULL_REQUEST_TEMPLATE_PATH} on ${ref}: ${result.stderr.trim()}`);
+        }
+
+        return result.stdout.length > 0 ? result.stdout : undefined;
     }
 
     commitFormat = '%H%n%aN%n%aE%n%at%n%ct%n%P%n%B';

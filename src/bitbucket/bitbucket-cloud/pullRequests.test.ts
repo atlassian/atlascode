@@ -129,6 +129,7 @@ describe('CloudPullRequestApi', () => {
             put: jest.fn(),
             delete: jest.fn(),
             getRaw: jest.fn(),
+            getRawBytes: jest.fn(),
             getUrl: jest.fn(),
             getArrayBuffer: jest.fn(),
             getOctetStream: jest.fn(),
@@ -1006,23 +1007,24 @@ describe('CloudPullRequestApi', () => {
 
     describe('getFileContent', () => {
         it('should fetch file content from cache if available', async () => {
-            const cachedContent = 'cached file content';
+            const cachedContent = Buffer.from('cached file content');
             mockCacheMap.getItem.mockReturnValue(cachedContent);
 
             const result = await api.getFileContent(mockSite, 'commit-hash', 'file.txt');
 
             expect(result).toBe(cachedContent);
-            expect(mockHttpClient.getRaw).not.toHaveBeenCalled();
+            expect(mockHttpClient.getRawBytes).not.toHaveBeenCalled();
         });
 
-        it('should fetch file content from API and cache it', async () => {
-            const fileContent = 'file content from API';
+        it('should fetch raw file bytes from API and cache them', async () => {
+            // 'café' in windows-1252: must be passed through undecoded
+            const fileContent = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
             mockCacheMap.getItem.mockReturnValue(undefined);
-            mockHttpClient.getRaw.mockResolvedValue({ data: fileContent, headers: {} });
+            mockHttpClient.getRawBytes.mockResolvedValue({ data: fileContent, headers: {} });
 
             const result = await api.getFileContent(mockSite, 'commit-hash', 'file.txt');
 
-            expect(mockHttpClient.getRaw).toHaveBeenCalledWith(
+            expect(mockHttpClient.getRawBytes).toHaveBeenCalledWith(
                 '/repositories/test-owner/test-repo/src/commit-hash/file.txt',
             );
             expect(mockCacheMap.setItem).toHaveBeenCalledWith(

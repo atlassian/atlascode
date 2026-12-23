@@ -1,10 +1,14 @@
 import { Uri, window } from 'vscode';
 
-import { ProductJira } from '../../atlclients/authInfo';
+import { notificationChangeEvent } from '../../analytics';
+import { ProductBitbucket, ProductJira } from '../../atlclients/authInfo';
+import { configuration } from '../../config/configuration';
 import { BannerDelegate } from './bannerDelegate';
 import {
+    AtlasCodeNotification,
     NotificationAction,
     NotificationChangeEvent,
+    NotificationManagerImpl,
     NotificationSurface,
     NotificationType,
 } from './notificationManager';
@@ -29,10 +33,10 @@ jest.mock('../../analytics', () => ({
 }));
 jest.mock('./notificationManager', () => ({
     NotificationManagerImpl: {
-        getInstance: jest.fn(() => ({
+        getInstance: jest.fn().mockReturnValue({
             registerDelegate: jest.fn(),
             markBannerShown: jest.fn().mockResolvedValue(undefined),
-        })),
+        }),
     },
     NotificationSurface: {
         Banner: 'Banner',
@@ -42,6 +46,8 @@ jest.mock('./notificationManager', () => ({
         Removed: 'Removed',
     },
     NotificationType: {
+        JiraComment: 'JiraComment',
+        PRComment: 'PRComment',
         LoginNeeded: 'LoginNeeded',
     },
 }));
@@ -63,6 +69,81 @@ describe('BannerDelegate', () => {
 
     it('should return the correct surface', () => {
         expect(bannerDelegate.getSurface()).toBe(NotificationSurface.Banner);
+    });
+
+    describe('Jira comment notifications', () => {
+        const comment: AtlasCodeNotification = {
+            id: 'jira',
+            message: 'Jira comment',
+            notificationType: NotificationType.JiraComment,
+            product: ProductJira,
+            uri: Uri.parse('https://example.atlassian.net/browse/TEST-1'),
+            timestamp: Date.now(),
+        };
+
+        function queue(...notifications: AtlasCodeNotification[]) {
+            bannerDelegate.onNotificationChange({
+                action: NotificationAction.Added,
+                notifications: new Map(notifications.map((n) => [n.id, n])),
+            });
+        }
+
+        beforeEach(() => {
+            jest.useFakeTimers();
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+            jest.restoreAllMocks();
+        });
+
+        it.each([undefined, true])('shows the banner when the setting is %s', async (enabled) => {
+            jest.spyOn(configuration, 'get').mockReturnValue(enabled);
+            queue(comment);
+            await jest.advanceTimersByTimeAsync(SHORT_TIMEOUT);
+
+            expect(window.showInformationMessage).toHaveBeenCalledWith(comment.message, 'View TEST-1');
+        });
+
+        it('skips a comment muted while queued and shows the next one after re-enabling', async () => {
+            const setting = jest.spyOn(configuration, 'get').mockReturnValue(true);
+            queue(comment);
+            setting.mockReturnValue(false);
+            await jest.advanceTimersByTimeAsync(SHORT_TIMEOUT);
+
+            expect(window.showInformationMessage).not.toHaveBeenCalled();
+            expect(NotificationManagerImpl.getInstance().markBannerShown).not.toHaveBeenCalled();
+            expect(notificationChangeEvent).not.toHaveBeenCalled();
+            expect(setting).toHaveBeenCalledWith('jira.showCommentNotifications');
+
+            setting.mockReturnValue(true);
+            queue({ ...comment, id: 'next', message: 'Next Jira comment' });
+            await jest.advanceTimersByTimeAsync(SHORT_TIMEOUT);
+
+            expect(window.showInformationMessage).toHaveBeenCalledTimes(1);
+            expect(window.showInformationMessage).toHaveBeenCalledWith('Next Jira comment', 'View TEST-1');
+        });
+
+        it('still shows Bitbucket comments and Jira login prompts when Jira comments are muted', async () => {
+            jest.spyOn(configuration, 'get').mockReturnValue(false);
+            queue(
+                comment,
+                {
+                    ...comment,
+                    id: 'pr',
+                    message: 'PR comment',
+                    notificationType: NotificationType.PRComment,
+                    product: ProductBitbucket,
+                    uri: Uri.parse('https://bitbucket.org/team/repo/pull-requests/123'),
+                },
+                { ...comment, id: 'login', message: 'Login required', notificationType: NotificationType.LoginNeeded },
+            );
+            await jest.advanceTimersByTimeAsync(SHORT_TIMEOUT);
+
+            expect(window.showInformationMessage).toHaveBeenCalledTimes(2);
+            expect(window.showInformationMessage).toHaveBeenCalledWith('PR comment', 'View PR #123');
+            expect(window.showInformationMessage).toHaveBeenCalledWith('Login required', 'Log in to Jira');
+        });
     });
 
     it('should add notifications to the pile and update the timer on notification change and post notifications after a short time', async () => {
