@@ -13,6 +13,7 @@
 ### Bug Fixes
 
 - **Jira**: Imported filters follow changes to the saved filter in Jira. Choose **Make a local copy** when importing to keep an editable snapshot.
+- **Jira**: Refreshing a saved filter while rate limited keeps the last loaded results and explains when to retry.
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 - **Bitbucket**: Pull request diffs now always respect the `files.encoding` setting (e.g. `windows1252`). Previously, file contents fetched from Bitbucket instead of the local git repository were always decoded as UTF-8, so accented characters could display incorrectly depending on which source responded first.
