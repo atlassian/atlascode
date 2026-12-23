@@ -6,6 +6,7 @@ import { checkImageInDescription } from './checkImageInDescription.spec';
 import { createIssue } from './createIssue.spec';
 import { loginNotification } from './loginNotification.spec';
 import { logoutNotification } from './logoutNotification.spec';
+import { openIssueWithNonListLinks } from './openIssueWithNonListLinks.spec';
 import { renameIssue } from './renameIssue.spec';
 import { updateDescription } from './updateDescription.spec';
 import { updateIssueStatus } from './updateIssueStatus.spec';
@@ -38,6 +39,7 @@ export const jiraDCScenarios = [
     { name: 'Assigning issue to myself', run: assigningFlow },
     { name: 'Add and remove existing labels', run: updateLabelsFlow },
     { name: 'Check image in description', run: checkImageInDescription },
+    { name: 'Open issue when linked issues is not a list', run: openIssueWithNonListLinks },
     { name: 'Rename Issue', run: renameIssue },
     { name: 'Logout Notification', run: logoutNotification },
 ];

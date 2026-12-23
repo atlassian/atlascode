@@ -11,6 +11,7 @@
 
 ### Bug Fixes
 
+- **Jira**: Work items now open when a linked-issues field comes back from Jira as something other than a list, instead of failing with "r.map is not a function".
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 

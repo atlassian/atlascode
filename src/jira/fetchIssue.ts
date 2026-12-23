@@ -70,5 +70,23 @@ export async function fetchEditIssueUI(issue: MinimalIssue<DetailedSiteInfo>): P
             issue.siteDetails,
         ),
     ]);
-    return await editIssueUI(issue, client, DEFAULT_API_VERSION, { fields, issueLinkTypes, issueCreateMetadata });
+    // The transformer calls .map() on every issue-link list field, so a non-list value breaks the whole issue view.
+    const safeClient: typeof client = Object.create(client);
+    safeClient.getIssue = async (...args: Parameters<typeof client.getIssue>) => {
+        const res = await client.getIssue(...args);
+        for (const [key, field] of Object.entries(fields)) {
+            const schema = (field as any)?.schema;
+            const value = res?.fields?.[key];
+            if (
+                (schema?.type === 'issuelinks' || schema?.items === 'issuelinks') &&
+                value !== null &&
+                value !== undefined &&
+                !Array.isArray(value)
+            ) {
+                res.fields[key] = [];
+            }
+        }
+        return res;
+    };
+    return await editIssueUI(issue, safeClient, DEFAULT_API_VERSION, { fields, issueLinkTypes, issueCreateMetadata });
 }

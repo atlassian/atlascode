@@ -205,12 +205,31 @@ describe('fetchIssue', () => {
                 mockProjectKey,
                 mockMinimalIssue.siteDetails,
             );
-            expect(editIssueUI).toHaveBeenCalledWith(mockMinimalIssue, mockClient, DEFAULT_API_VERSION, {
+            expect(editIssueUI).toHaveBeenCalledWith(mockMinimalIssue, expect.anything(), DEFAULT_API_VERSION, {
                 fields: mockFields,
                 issueLinkTypes: mockIssueLinkTypes,
                 issueCreateMetadata: mockCreateMetadata,
             });
             expect(result).toEqual({ fields: [] });
+        });
+
+        it('should replace non-list values of issue-link list fields with an empty list', async () => {
+            (Container.jiraSettingsManager.getAllFieldsForSite as jest.Mock).mockResolvedValue({
+                issuelinks: { id: 'issuelinks', schema: { type: 'array', items: 'issuelinks' } },
+                subtasks: { id: 'subtasks', schema: { type: 'array', items: 'issuelinks' } },
+                summary: { id: 'summary', schema: { type: 'string' } },
+            });
+            const links = [{ id: '1' }];
+            mockClient.getIssue.mockResolvedValue({
+                fields: { issuelinks: {}, subtasks: links, summary: 'Test issue' },
+            });
+
+            await fetchEditIssueUI(mockMinimalIssue);
+            const client = (editIssueUI as jest.Mock).mock.calls[0][1];
+
+            expect(await client.getIssue(mockIssueKey, ['*all'])).toEqual({
+                fields: { issuelinks: [], subtasks: links, summary: 'Test issue' },
+            });
         });
 
         it('should extract project key correctly from issue key', async () => {
