@@ -16,6 +16,7 @@ import { addAtlascodeAsRecommendedExtension } from './commands/addRecommendedExt
 import { rerunPipeline } from './commands/bitbucket/rerunPipeline';
 import { runPipeline } from './commands/bitbucket/runPipeline';
 import { assignIssue } from './commands/jira/assignIssue';
+import { copyWorkItem } from './commands/jira/copyWorkItem';
 import { createIssueCommand } from './commands/jira/createIssue';
 import { showIssue, showIssueForKey, showIssueForSiteIdAndKey, showIssueForURL } from './commands/jira/showIssue';
 import { startWorkOnIssue } from './commands/jira/startWorkOnIssue';
@@ -79,6 +80,7 @@ export function registerCommands(vscodeContext: ExtensionContext) {
         commands.registerCommand(Commands.DoneIssue, (issueNode) =>
             commands.executeCommand(Commands.ShowIssue, issueNode.issue),
         ),
+        commands.registerCommand(Commands.CopyJiraWorkItem, copyWorkItem),
         commands.registerCommand(Commands.AssignIssueToMe, (issueNode: IssueNode) => assignIssue(issueNode)),
         commands.registerCommand(Commands.TransitionIssue, async (issueNode: IssueNode) => {
             if (!isMinimalIssue(issueNode.issue)) {

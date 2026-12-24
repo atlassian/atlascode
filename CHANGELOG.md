@@ -4,6 +4,8 @@
 
 ### Improvements
 
+- **Jira**: Copy a linked work item key and its summary from the work item tree's context menu.
+
 - **Jira**: Turn off `atlascode.jira.showCommentNotifications` to hide comment pop-ups while keeping unread badges.
 - **Bitbucket**: Pull request reviewer avatars now show approvers first and keep a consistent order across refreshes.
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.
