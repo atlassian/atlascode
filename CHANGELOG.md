@@ -4,6 +4,8 @@
 
 ### Improvements
 
+- **Bitbucket**: Search repositories on connected Cloud and Data Center sites from the VS Code clone picker and choose a branch when opening a Dev Container.
+
 - **Jira**: Turn off `atlascode.jira.showCommentNotifications` to hide comment pop-ups while keeping unread badges.
 - **Bitbucket**: Pull request reviewer avatars now show approvers first and keep a consistent order across refreshes.
 - **Settings**: Removed the experimental redesigned settings page (`atlascode_new_settings_experiment`). Everyone now gets the standard settings page, and the Help and Feedback view always shows the Explore Features link.

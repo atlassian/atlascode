@@ -1,4 +1,6 @@
+import { RemoteSource } from '../../typings/git';
 import { CacheMap } from '../../util/cachemap';
+import { Time } from '../../util/time';
 import { HTTPClient } from '../httpClient';
 import { BitbucketBranchingModel, BitbucketSite, Commit, Repo, RepositoriesApi, UnknownUser } from '../model';
 import { CloudPullRequestApi, maxItemsSupported } from './pullRequests';
@@ -8,6 +10,44 @@ export class CloudRepositoriesApi implements RepositoriesApi {
     private branchingModelCache: CacheMap = new CacheMap();
 
     constructor(private client: HTTPClient) {}
+
+    private async getAllValues<T>(path: string, fields: string): Promise<T[]> {
+        let { data } = await this.client.get(path, { pagelen: 100, fields: `next,${fields}` });
+        const values: T[] = [...data.values];
+        while (data.next) {
+            ({ data } = await this.client.get(data.next));
+            values.push(...data.values);
+        }
+        return values;
+    }
+
+    async getCloneSources(query?: string): Promise<RemoteSource[]> {
+        // VS Code requests new results as the user types. Workspace membership rarely changes mid-search.
+        let workspaces = this.repoCache.getItem<string[]>('clone-workspaces');
+        if (!workspaces) {
+            const memberships = await this.getAllValues<{ workspace: { slug: string } }>(
+                '/user/workspaces',
+                'values.workspace.slug',
+            );
+            workspaces = memberships.map(({ workspace }) => workspace.slug);
+            this.repoCache.setItem('clone-workspaces', workspaces, Time.MINUTES);
+        }
+        const results = await Promise.all(
+            workspaces.map(async (slug) => {
+                const term = JSON.stringify(query);
+                const { data } = await this.client.get(`/repositories/${encodeURIComponent(slug)}`, {
+                    pagelen: 100,
+                    fields: 'values.full_name,values.links.clone.href',
+                    ...(query && { q: `name ~ ${term} OR full_name ~ ${term}` }),
+                });
+                return data.values.map((repo: { full_name: string; links: { clone: { href: string }[] } }) => ({
+                    name: repo.full_name,
+                    url: repo.links.clone.map(({ href }) => href),
+                }));
+            }),
+        );
+        return results.flat();
+    }
 
     async getMirrorHosts(): Promise<string[]> {
         return [];
@@ -43,12 +83,11 @@ export class CloudRepositoriesApi implements RepositoriesApi {
     async getBranches(site: BitbucketSite): Promise<string[]> {
         const { ownerSlug, repoSlug } = site;
 
-        const { data } = await this.client.get(`/repositories/${ownerSlug}/${repoSlug}/refs/branches`, {
-            pagelen: 100,
-            fields: 'values.name',
-        });
-
-        return data.values.map((val: any) => val.name);
+        const branches = await this.getAllValues<{ name: string }>(
+            `/repositories/${ownerSlug}/${repoSlug}/refs/branches`,
+            'values.name',
+        );
+        return branches.map(({ name }) => name);
     }
 
     async getBranchingModel(site: BitbucketSite): Promise<BitbucketBranchingModel> {

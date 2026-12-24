@@ -2,7 +2,7 @@ import { CancelToken } from 'axios';
 
 import { DetailedSiteInfo, emptySiteInfo } from '../atlclients/authInfo';
 import { PipelineApiImpl } from '../pipelines/pipelines';
-import { Remote, Repository } from '../typings/git';
+import { Remote, RemoteSource, Repository } from '../typings/git';
 import { FileDiffQueryParams } from '../views/pullrequest/diffViewHelper';
 
 export type BitbucketSite = {
@@ -376,6 +376,7 @@ export interface PullRequestApi {
 }
 
 export interface RepositoriesApi {
+    getCloneSources(query?: string): Promise<RemoteSource[]>;
     getMirrorHosts(): Promise<string[]>;
     get(site: BitbucketSite): Promise<Repo>;
     getDevelopmentBranch(site: BitbucketSite): Promise<string>;

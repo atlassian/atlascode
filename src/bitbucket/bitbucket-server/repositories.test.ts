@@ -54,6 +54,30 @@ describe('ServerRepositoriesApi', () => {
         };
     });
 
+    it('searches accessible repositories for their advertised clone URLs', async () => {
+        mockHttpClient.get.mockResolvedValueOnce({
+            data: {
+                values: [
+                    {
+                        project: { key: 'QA' },
+                        slug: 'tools',
+                        links: {
+                            clone: [
+                                { href: 'https://host/scm/qa/tools.git' },
+                                { href: 'ssh://git@host:7999/qa/tools.git' },
+                            ],
+                        },
+                    },
+                ],
+            },
+        });
+
+        await expect(repositoriesApi.getCloneSources('tools')).resolves.toEqual([
+            { name: 'QA/tools', url: ['https://host/scm/qa/tools.git', 'ssh://git@host:7999/qa/tools.git'] },
+        ]);
+        expect(mockHttpClient.get).toHaveBeenCalledWith('/rest/api/1.0/repos', { name: 'tools', limit: 100 });
+    });
+
     describe('getMirrorHosts', () => {
         it('should return mirror hosts when successful', async () => {
             const mockResponse = {
@@ -196,10 +220,14 @@ describe('ServerRepositoriesApi', () => {
         it('should return list of branch names', async () => {
             const mockResponse = {
                 data: {
-                    values: [{ displayId: 'main' }, { displayId: 'develop' }, { displayId: 'feature/test' }],
+                    values: [{ displayId: 'main' }, { displayId: 'develop' }],
+                    nextPageStart: 2,
+                    isLastPage: false,
                 },
             };
-            mockHttpClient.get.mockResolvedValue(mockResponse);
+            mockHttpClient.get
+                .mockResolvedValueOnce(mockResponse)
+                .mockResolvedValueOnce({ data: { isLastPage: true, values: [{ displayId: 'feature/test' }] } });
 
             const result = await repositoriesApi.getBranches(mockSite);
 
