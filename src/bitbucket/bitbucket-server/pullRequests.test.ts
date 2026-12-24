@@ -445,6 +445,92 @@ describe('ServerPullRequestApi', () => {
     });
 
     describe('getChangedFiles', () => {
+        it('recovers omitted files and their line metadata when the combined diff hits the line cap', async () => {
+            const path = (name: string) => ({ components: [name], toString: name });
+            const existing = { source: path('a.ts'), destination: path('a.ts') };
+            const renamed = {
+                source: path('before.ts'),
+                destination: path('after.ts'),
+                hunks: [
+                    {
+                        sourceSpan: 1,
+                        destinationSpan: 1,
+                        segments: [{ type: 'CONTEXT', lines: [{ source: 3, destination: 4 }] }],
+                    },
+                ],
+            };
+            const prPath = '/rest/api/1.0/projects/testproject/repos/testrepo/pull-requests/123';
+            mockGet
+                .mockResolvedValueOnce({ data: { diffs: [existing], truncated: true } })
+                .mockResolvedValueOnce({
+                    data: {
+                        values: [{ type: 'MODIFY', path: path('a.ts') }],
+                        isLastPage: false,
+                        nextPageStart: 17,
+                    },
+                })
+                .mockResolvedValueOnce({
+                    data: {
+                        values: [{ type: 'MOVE', path: path('after.ts'), srcPath: path('before.ts') }],
+                        isLastPage: true,
+                    },
+                })
+                .mockResolvedValueOnce({ data: { diffs: [renamed] } });
+
+            const files = await api.getChangedFiles(mockPullRequest);
+
+            expect(files.map((file) => file.newPath)).toEqual(['a.ts', 'after.ts']);
+            expect(files[1]).toMatchObject({
+                oldPath: 'before.ts',
+                status: FileStatus.RENAMED,
+                hunkMeta: { newPathContextMap: { 4: 3 } },
+            });
+            expect(mockGet).toHaveBeenCalledWith(prPath + '/changes', expect.objectContaining({ start: 17 }));
+            expect(mockGet).toHaveBeenCalledWith(prPath + '/diff/after.ts', { srcPath: 'before.ts' });
+            expect(mockGet).toHaveBeenCalledTimes(4);
+        });
+
+        it('refetches a partially returned file and lists binary changes without textual hunks', async () => {
+            const path = (name: string) => ({ components: [name], toString: name });
+            const partial = { source: path('large.ts'), destination: path('large.ts'), truncated: true };
+            mockGet
+                .mockResolvedValueOnce({ data: { truncated: true, diffs: [partial] } })
+                .mockResolvedValueOnce({
+                    data: {
+                        isLastPage: true,
+                        values: [
+                            { type: 'MODIFY', path: path('large.ts') },
+                            { type: 'DELETE', path: path('old.png') },
+                            { type: 'COPY', path: path('copy.png'), srcPath: path('original.png') },
+                        ],
+                    },
+                })
+                .mockResolvedValueOnce({
+                    data: {
+                        diffs: [
+                            {
+                                ...partial,
+                                hunks: [
+                                    {
+                                        destinationSpan: 1,
+                                        segments: [{ type: 'ADDED', lines: [{ destination: 10 }] }],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                })
+                .mockResolvedValue({ data: { diffs: [] } });
+
+            const files = await api.getChangedFiles(mockPullRequest);
+
+            expect(files).toMatchObject([
+                { file: 'large.ts', linesAdded: 1, hunkMeta: { newPathAdditions: [10] } },
+                { oldPath: 'old.png', newPath: undefined, status: FileStatus.DELETED, linesAdded: 0 },
+                { oldPath: 'original.png', newPath: 'copy.png', status: FileStatus.COPIED, linesRemoved: 0 },
+            ]);
+        });
+
         it('should return file diffs for a pull request', async () => {
             const mockResponse = {
                 data: {

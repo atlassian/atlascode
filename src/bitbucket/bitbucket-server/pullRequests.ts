@@ -1,4 +1,5 @@
 import { CancelToken } from 'axios';
+import PQueue from 'p-queue/dist';
 
 import { DetailedSiteInfo } from '../../atlclients/authInfo';
 import { configuration } from '../../config/configuration';
@@ -28,6 +29,20 @@ import {
     WorkspaceRepo,
 } from '../model';
 import { ServerRepositoriesApi } from './repositories';
+
+interface ServerFileChange {
+    path: { components: string[] };
+    srcPath?: { components: string[] };
+    type: string;
+}
+
+interface ServerFileDiff {
+    source?: { toString: string } | null;
+    destination?: { toString: string } | null;
+    hunks?: unknown[];
+    truncated?: boolean;
+    isCopy?: boolean;
+}
 
 export class ServerPullRequestApi implements PullRequestApi {
     private defaultReviewersCache: CacheMap = new CacheMap();
@@ -394,40 +409,85 @@ export class ServerPullRequestApi implements PullRequestApi {
         };
     }
 
+    // Data Center caps the combined diff by line count. The changes endpoint lists
+    // the files independently, so reuse complete hunks and fetch only missing or cut diffs.
+    private async completeTruncatedDiff(prPath: string, diffs: ServerFileDiff[]): Promise<ServerFileDiff[]> {
+        const completeByPath = new Map(
+            diffs
+                .filter((diff) => !diff.truncated)
+                .map((diff) => [diff.destination?.toString ?? diff.source?.toString, diff] as const),
+        );
+        const changes: ServerFileChange[] = [];
+        let start = 0;
+        while (true) {
+            const { data } = await this.client.get(prPath + '/changes', { start, limit: 100 });
+            changes.push(...data.values);
+            if (data.isLastPage !== false || data.nextPageStart === undefined || data.nextPageStart <= start) {
+                break;
+            }
+            start = data.nextPageStart;
+        }
+
+        const queue = new PQueue({ concurrency: 4 });
+        return Promise.all(
+            changes.map((change) =>
+                queue.add(async () => {
+                    const path = change.path.components.join('/');
+                    const srcPath = change.srcPath?.components.join('/');
+                    const isCopy = change.type === 'COPY';
+                    const fromPath = change.type === 'MOVE' || isCopy ? srcPath : undefined;
+                    let diff = completeByPath.get(path);
+                    if (!diff) {
+                        const { data } = await this.client.get(
+                            prPath + '/diff/' + encodePathParts(path),
+                            fromPath ? { srcPath: fromPath } : undefined,
+                        );
+                        diff = data.diffs?.[0];
+                    }
+                    // A binary or empty change may have no textual diff.
+                    return {
+                        ...diff,
+                        source: change.type === 'ADD' ? null : { toString: fromPath ?? path },
+                        destination: change.type === 'DELETE' ? null : { toString: path },
+                        isCopy,
+                    };
+                }),
+            ),
+        );
+    }
+
     async getChangedFiles(pr: PullRequest): Promise<FileDiff[]> {
         const { ownerSlug, repoSlug } = pr.site;
 
-        let { data } = await this.client.get(
-            `/rest/api/1.0/projects/${ownerSlug}/repos/${repoSlug}/pull-requests/${pr.data.id}/diff`,
-            {
-                markup: true,
-                avatarSize: 64,
-            },
-        );
+        const prPath = `/rest/api/1.0/projects/${ownerSlug}/repos/${repoSlug}/pull-requests/${pr.data.id}`;
+        let { data } = await this.client.get(prPath + '/diff', {
+            markup: true,
+            avatarSize: 64,
+        });
 
-        if (!data.diffs) {
-            return [];
-        }
-
-        const accumulatedDiffStats = data.diffs as any[];
+        let accumulatedDiffStats: ServerFileDiff[] = data.diffs ?? [];
+        let truncated = data.truncated;
         while (data.isLastPage === false) {
             const nextPage = await this.client.get(
-                this.client.generateUrl(
-                    `/rest/api/1.0/projects/${ownerSlug}/repos/${repoSlug}/pull-requests/${pr.data.id}/diff`,
-                    {
-                        markup: true,
-                        avatarSize: 64,
-                        start: data.nextPageStart,
-                    },
-                ),
+                this.client.generateUrl(prPath + '/diff', {
+                    markup: true,
+                    avatarSize: 64,
+                    start: data.nextPageStart,
+                }),
             );
             data = nextPage.data;
             accumulatedDiffStats.push(...(data.diffs || []));
+            truncated ||= data.truncated;
+        }
+        if (truncated) {
+            accumulatedDiffStats = await this.completeTruncatedDiff(prPath, accumulatedDiffStats);
         }
 
         const result: FileDiff[] = accumulatedDiffStats.map((diffStat) => {
             let status: FileStatus = FileStatus.MODIFIED;
-            if (!diffStat.source) {
+            if (diffStat.isCopy) {
+                status = FileStatus.COPIED;
+            } else if (!diffStat.source) {
                 status = FileStatus.ADDED;
             } else if (!diffStat.destination) {
                 status = FileStatus.DELETED;
