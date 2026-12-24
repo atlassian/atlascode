@@ -3,7 +3,12 @@ import { Logger } from 'src/logger';
 import { Container } from '../container';
 import { Features } from '../util/features';
 import { BasicAuthInfo } from './authInfo';
-import { ACCEPTABLE_USE_MESSAGE, fetchIssueSuggestions, IssueSuggestionsError } from './issueBuilder';
+import {
+    ACCEPTABLE_USE_MESSAGE,
+    clearCachedCloudIds,
+    fetchIssueSuggestions,
+    IssueSuggestionsError,
+} from './issueBuilder';
 
 jest.mock('../container', () => ({
     Container: {
@@ -150,6 +155,7 @@ describe('fetchIssueSuggestions', () => {
             .spyOn(require('../jira/jira-client/providers'), 'getAxiosInstance')
             .mockReturnValue(mockAxiosInstance);
         setAltaGate(false);
+        clearCachedCloudIds();
     });
 
     describe('with the Alta gate off', () => {
@@ -288,8 +294,39 @@ describe('fetchIssueSuggestions', () => {
 
             const result = await fetchIssueSuggestions({ ...site, id: 'test.atlassian.net' } as any, 'prompt');
 
-            expect(mockAxiosInstance.get).toHaveBeenCalledWith('https://test.atlassian.net/_edge/tenant_info');
+            // With its own short timeout, so a stalled lookup can't hold the request past the Alta call's budget.
+            expect(mockAxiosInstance.get).toHaveBeenCalledWith('https://test.atlassian.net/_edge/tenant_info', {
+                timeout: 10000,
+            });
             expect(mockAxiosInstance.post.mock.calls[0][0]).toBe(ALTA_URL);
+            expect(result.backend).toBe('alta');
+        });
+
+        it("asks a host's tenant_info only once, since its cloud ID doesn't change", async () => {
+            mockAxiosInstance.get.mockResolvedValue({ data: { cloudId: CLOUD_ID } });
+            mockAxiosInstance.post.mockResolvedValue({ data: altaAnswer });
+            const hostIdSite = { ...site, id: 'test.atlassian.net' } as any;
+
+            await fetchIssueSuggestions(hostIdSite, 'prompt');
+            await fetchIssueSuggestions(hostIdSite, 'prompt');
+
+            expect(mockAxiosInstance.get).toHaveBeenCalledTimes(1);
+            expect(mockAxiosInstance.post).toHaveBeenCalledTimes(2);
+            expect(mockAxiosInstance.post.mock.calls[1][0]).toBe(ALTA_URL);
+        });
+
+        it('asks tenant_info again after a failed lookup, which is not remembered', async () => {
+            mockAxiosInstance.get
+                .mockRejectedValueOnce(new Error('timeout of 10000ms exceeded'))
+                .mockResolvedValue({ data: { cloudId: CLOUD_ID } });
+            mockAxiosInstance.post.mockResolvedValue({ data: altaAnswer });
+            const hostIdSite = { ...site, id: 'test.atlassian.net' } as any;
+
+            const failure = await fetchIssueSuggestions(hostIdSite, 'prompt').catch((e) => e);
+            const result = await fetchIssueSuggestions(hostIdSite, 'prompt');
+
+            expect(failure.message).toBe('Could not find the cloud ID of test.atlassian.net');
+            expect(mockAxiosInstance.get).toHaveBeenCalledTimes(2);
             expect(result.backend).toBe('alta');
         });
 
@@ -399,7 +436,35 @@ describe('fetchIssueSuggestions', () => {
             expect(failure).toBeInstanceOf(IssueSuggestionsError);
             expect(failure.message).toBe(altaError);
             expect(failure.backend).toBe('alta');
-            expect(Logger.warn).toHaveBeenCalledWith(`Alta issue suggestions failed: ${altaError}`);
+            // The original error is kept, with Alta's body, for debugging.
+            expect(failure.cause).toBe(altaFailure);
+            expect(
+                (Logger.warn as jest.Mock).mock.calls[0][0].startsWith(`Alta issue suggestions failed: ${altaError}`),
+            ).toBe(true);
+        });
+
+        it("logs Alta's error code and correlation ID, which the toast doesn't show", async () => {
+            mockAxiosInstance.post.mockRejectedValue(
+                httpError(500, 'Internal Server Error', altaErrorBody('WORKFLOW_FAILED', 'Workflow execution failed')),
+            );
+
+            const failure = await fetchIssueSuggestions(site as any, 'prompt', 'context').catch((e) => e);
+
+            expect(failure.message).toBe('[500] Internal Server Error - Workflow execution failed');
+            expect(Logger.warn).toHaveBeenCalledWith(
+                'Alta issue suggestions failed: [500] Internal Server Error - Workflow execution failed ' +
+                    '(code WORKFLOW_FAILED, correlationId corr-1)',
+            );
+        });
+
+        it('logs no IDs for a failure without an Alta body, such as a network error', async () => {
+            mockAxiosInstance.post.mockRejectedValue(new Error('getaddrinfo ENOTFOUND test.atlassian.net'));
+
+            await fetchIssueSuggestions(site as any, 'prompt', 'context').catch((e) => e);
+
+            expect(Logger.warn).toHaveBeenCalledWith(
+                'Alta issue suggestions failed: getaddrinfo ENOTFOUND test.atlassian.net',
+            );
         });
 
         it.each([
