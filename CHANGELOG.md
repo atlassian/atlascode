@@ -18,6 +18,10 @@
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 - **Bitbucket**: Pull request diffs now always respect the `files.encoding` setting (e.g. `windows1252`). Previously, file contents fetched from Bitbucket instead of the local git repository were always decoded as UTF-8, so accented characters could display incorrectly depending on which source responded first.
 
+### Bug Fixes
+
+- **Authentication**: A 403 from a single resource no longer marks the whole site's credentials as invalid. For example, when the pull request explorer looks up a related Jira issue you don't have permission to see, Jira keeps working. Credentials are still marked invalid on a 401, or on a 403 where the server says authentication was denied (such as a CAPTCHA challenge on Data Center). ([#1982](https://github.com/atlassian/atlascode/issues/1982))
+
 ## What's new in 4.0.34
 
 ### Improvements
