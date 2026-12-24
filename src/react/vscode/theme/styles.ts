@@ -211,6 +211,7 @@ export interface VSCodeStyles {
     sideBarBackground: string;
     sideBarDropBackground: string;
     sideBarSectionHeaderBackground: string;
+    sideBarSectionHeaderForeground: string;
     sideBarTitleForeground: string;
     statusBarBackground: string;
     statusBarDebuggingBackground: string;
@@ -489,6 +490,7 @@ const emptyStyles: VSCodeStyles = {
     sideBarBackground: '',
     sideBarDropBackground: '',
     sideBarSectionHeaderBackground: '',
+    sideBarSectionHeaderForeground: '',
     sideBarTitleForeground: '',
     statusBarBackground: '',
     statusBarDebuggingBackground: '',
@@ -922,6 +924,9 @@ export const computeStyles = (): VSCodeStyles => {
         sideBarDropBackground: computedStyle.getPropertyValue('--vscode-sideBar-dropBackground').trim(),
         sideBarSectionHeaderBackground: computedStyle
             .getPropertyValue('--vscode-sideBarSectionHeader-background')
+            .trim(),
+        sideBarSectionHeaderForeground: computedStyle
+            .getPropertyValue('--vscode-sideBarSectionHeader-foreground')
             .trim(),
         sideBarTitleForeground: computedStyle.getPropertyValue('--vscode-sideBarTitle-foreground').trim(),
         statusBarBackground: computedStyle.getPropertyValue('--vscode-statusBar-background').trim(),

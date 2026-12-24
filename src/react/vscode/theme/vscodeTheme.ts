@@ -12,8 +12,7 @@ export const createVSCodeTheme = (vscStyles: VSCodeStyles): any => {
     // Colors that don't appear in vscode-high-contrast
     const buttonBackground = isHighContrast ? '#0088ff' : vscStyles.buttonBackground;
     const buttonHoverBackground = isHighContrast ? '#000000' : vscStyles.buttonHoverBackground;
-    const sideBarTitleForeground = isHighContrast ? '#ffffff' : vscStyles.sideBarTitleForeground;
-    const sideBarSectionHeaderBackground = isHighContrast ? '#000000' : vscStyles.tabInactiveBackground;
+    const hasSectionColors = vscStyles.sideBarSectionHeaderForeground && vscStyles.sideBarSectionHeaderBackground;
     const listActiveSelectionBackground = isHighContrast ? '#000000' : vscStyles.listActiveSelectionBackground;
 
     return createTheme({
@@ -109,8 +108,10 @@ export const createVSCodeTheme = (vscStyles: VSCodeStyles): any => {
             MuiAccordionSummary: {
                 styleOverrides: {
                     root: {
-                        backgroundColor: sideBarSectionHeaderBackground,
-                        color: sideBarTitleForeground,
+                        backgroundColor: hasSectionColors
+                            ? vscStyles.sideBarSectionHeaderBackground
+                            : vscStyles.editorBackground,
+                        color: hasSectionColors ? vscStyles.sideBarSectionHeaderForeground : vscStyles.editorForeground,
                     },
                 },
             },
