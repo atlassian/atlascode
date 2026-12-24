@@ -1,3 +1,4 @@
+import axios from 'axios';
 import {
     commands,
     ConfigurationChangeEvent,
@@ -38,6 +39,7 @@ export class CustomJQLViewProvider extends Disposable implements TreeDataProvide
     });
 
     private _disposable: Disposable;
+    private queryNodes = new Map<string, JiraIssueQueryNode>();
 
     private _onDidChangeTreeData = new EventEmitter<TreeItem | undefined | void>();
     readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
@@ -51,6 +53,11 @@ export class CustomJQLViewProvider extends Disposable implements TreeDataProvide
             Container.siteManager.onDidSitesAvailableChange(this.onSitesDidChange, this),
             new RefreshTimer('jira.explorer.enabled', 'jira.explorer.refreshInterval', () => this.refresh()),
             commands.registerCommand(Commands.RefreshCustomJqlExplorer, this.refresh, this),
+            treeView.onDidExpandElement(({ element }) => {
+                if (element instanceof JiraIssueQueryNode && element.refreshLinkedFilter()) {
+                    this._onDidChangeTreeData.fire(element);
+                }
+            }),
             treeView.onDidChangeVisibility((e) => this.onDidChangeVisibility(e)),
             treeView,
         );
@@ -90,13 +97,25 @@ export class CustomJQLViewProvider extends Disposable implements TreeDataProvide
 
     private async onSitesDidChange(e: SitesAvailableUpdateEvent) {
         if (e.product.key === ProductJira.key) {
+            this.clearQueryNodes();
             this.refresh();
         }
     }
 
     public override dispose() {
+        this.clearQueryNodes();
         this._disposable.dispose();
     }
+
+    private clearQueryNodes() {
+        this.queryNodes.clear();
+        SearchJiraHelper.clearIssues(CustomJQLViewProviderId);
+    }
+
+    private updateSearchIndex = () => {
+        const issues = Array.from(this.queryNodes.values()).flatMap((node) => node.searchableIssues);
+        SearchJiraHelper.setIssues(issues, CustomJQLViewProviderId);
+    };
 
     private refresh(delay?: number): Promise<void> {
         return new Promise<void>((resolve) =>
@@ -116,15 +135,18 @@ export class CustomJQLViewProvider extends Disposable implements TreeDataProvide
         if (element instanceof JiraIssueQueryNode || element instanceof JiraIssueNode) {
             return await element.getChildren();
         } else if (!Container.siteManager.productHasAtLeastOneSite(ProductJira)) {
+            this.clearQueryNodes();
             // Show viewsWelcome with login button if user is not authenticated
             return [];
         } else {
             SearchJiraHelper.clearIssues(CustomJQLViewProviderId);
 
-            const jqlEntries = Container.jqlManager.enabledJQLEntries();
-            return jqlEntries.length
-                ? jqlEntries.map((jqlEntry) => new JiraIssueQueryNode(jqlEntry))
-                : [CustomJQLViewProvider._treeItemConfigureJqlMessage];
+            const entries = Container.jqlManager.enabledJQLEntries();
+            const nodes = entries.map(
+                (entry) => new JiraIssueQueryNode(entry, this.updateSearchIndex, this.queryNodes.get(entry.id)),
+            );
+            this.queryNodes = new Map(nodes.map((node) => [node.id!, node]));
+            return nodes.length ? nodes : [CustomJQLViewProvider._treeItemConfigureJqlMessage];
         }
     }
 }
@@ -132,26 +154,73 @@ export class CustomJQLViewProvider extends Disposable implements TreeDataProvide
 class JiraIssueQueryNode extends TreeItem {
     private static readonly _treeItemNoIssuesMessage = createLabelItem(ViewStrings.NoIssuesMessage);
 
-    private readonly children: Promise<TreeItem[]>;
+    public searchableIssues: TreeViewIssue[] = [];
+    private children: Promise<TreeItem[]>;
+    private loading = false;
+    private lastLoaded?: TreeItem[];
 
-    constructor(private jqlEntry: JQLEntry) {
+    constructor(
+        private jqlEntry: JQLEntry,
+        private updateSearchIndex: () => void,
+        previous?: JiraIssueQueryNode,
+    ) {
         super(jqlEntry.name, TreeItemCollapsibleState.Collapsed);
         this.id = jqlEntry.id;
+        if (
+            jqlEntry.filterId &&
+            previous?.jqlEntry.filterId === jqlEntry.filterId &&
+            previous.jqlEntry.siteId === jqlEntry.siteId
+        ) {
+            this.lastLoaded = previous.lastLoaded;
+        }
+        this.children = this.loadChildren();
+    }
 
-        this.children = (async () => {
-            let issues = await executeJqlQuery(this.jqlEntry);
-            if (!issues || !issues.length) {
-                return [JiraIssueQueryNode._treeItemNoIssuesMessage];
+    public refreshLinkedFilter(): boolean {
+        if (!this.jqlEntry.filterId || this.loading) {
+            return false;
+        }
+        this.children = this.loadChildren();
+        return true;
+    }
+
+    private async loadChildren(): Promise<TreeItem[]> {
+        this.loading = true;
+        try {
+            const matches = await executeJqlQuery(this.jqlEntry);
+            const issues = Container.config.jira.explorer.nestSubtasks
+                ? await this.constructIssueTree(matches)
+                : matches;
+            const items = issues.length
+                ? issues.map((issue) => new JiraIssueNode(JiraIssueNode.NodeType.CustomJqlQueriesNode, issue))
+                : [JiraIssueQueryNode._treeItemNoIssuesMessage];
+            this.searchableIssues = matches;
+            if (this.jqlEntry.filterId) {
+                this.lastLoaded = items;
             }
-
-            // index only issues that are directly retrieved with the JQL queries, and not
-            // the extra parent items retrieved to rebuild the issues hierarchy
-            SearchJiraHelper.appendIssues(issues, CustomJQLViewProviderId);
-
-            issues = Container.config.jira.explorer.nestSubtasks ? await this.constructIssueTree(issues) : issues;
-
-            return issues.map((issue) => new JiraIssueNode(JiraIssueNode.NodeType.CustomJqlQueriesNode, issue));
-        })();
+            return items;
+        } catch (error) {
+            if (!this.jqlEntry.filterId) {
+                throw error;
+            }
+            this.searchableIssues = [];
+            if (axios.isAxiosError(error)) {
+                const status = error.response?.status;
+                if (status === 429 || (error.request && !error.response) || (status !== undefined && status >= 500)) {
+                    const reason = status === 429 ? 'Jira rate limit reached.' : 'Jira is unreachable.';
+                    if (this.lastLoaded) {
+                        return [createLabelItem(`${reason} Showing last loaded results.`), ...this.lastLoaded];
+                    }
+                    const retry = status === 429 ? 'Try again later.' : 'Refresh to retry.';
+                    return [createLabelItem(`${reason} ${retry}`)];
+                }
+            }
+            this.lastLoaded = undefined;
+            return [createLabelItem('Saved Jira filter unavailable. Check the filter and your access in Jira.')];
+        } finally {
+            this.loading = false;
+            this.updateSearchIndex();
+        }
     }
 
     public getChildren(): Promise<TreeItem[]> {

@@ -187,6 +187,20 @@ describe('NewIssueMonitor', () => {
             expect(showInformationMessageMock).not.toHaveBeenCalled();
         });
 
+        it('checks the live saved filter for new issues even when the imported query is stale', async () => {
+            const entry = { ...createJQLEntry('Team backlog', 'project = OLD', mockSite.id), filterId: '42' };
+            const monitor = new NewIssueMonitor(() => [entry]);
+            pSettleMock.mockResolvedValue([]);
+            issuesForJQLMock.mockResolvedValue([]);
+
+            await monitor.checkForNewIssues();
+
+            expect(issuesForJQLMock).toHaveBeenCalledWith(
+                expect.stringMatching(/^filter = 42 AND created > "/),
+                mockSite,
+            );
+        });
+
         it('should process JQL entries and check for new issues', async () => {
             const jqlEntries = [
                 createJQLEntry('My Issues', 'assignee = currentUser()', 'site-1'),

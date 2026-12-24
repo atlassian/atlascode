@@ -23,7 +23,7 @@ export const JQLListItem: React.FunctionComponent<JQLListItemProps> = memo(
     ({ id, name, enabled, monitor, filterId, toggleEnabled, toggleMonitor, handleEdit, handleDelete }) => {
         const enableTT = enabled ? `Disable ${name}` : `Enable ${name}`;
         const typeIcon = filterId ? (
-            <Tooltip title="Filter">
+            <Tooltip title="Linked Jira filter">
                 <FilterListIcon fontSize="small" />
             </Tooltip>
         ) : (
