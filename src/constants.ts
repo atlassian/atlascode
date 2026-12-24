@@ -35,6 +35,7 @@ export const enum Commands {
     BitbucketPullRequestsNextPage = 'atlascode.bb.pullReqeustsNextPage',
     RefreshPullRequestExplorerNode = 'atlascode.bb.refreshPullRequest',
     ViewInWebBrowser = 'atlascode.viewInWebBrowser',
+    CopyJiraWorkItem = 'atlascode.jira.copyWorkItem',
     BitbucketAddComment = 'atlascode.bb.addComment',
     BitbucketAddReply = 'atlascode.bb.addReply',
     BitbucketDeleteComment = 'atlascode.bb.deleteComment',
