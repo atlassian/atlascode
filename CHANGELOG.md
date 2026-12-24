@@ -12,6 +12,8 @@
 
 ### Bug Fixes
 
+- **Settings**: Use matching theme colors for section headings so labels remain readable in custom themes.
+
 - **Jira**: Imported filters follow changes to the saved filter in Jira. Choose **Make a local copy** when importing to keep an editable snapshot.
 - **Jira**: Refreshing a saved filter while rate limited keeps the last loaded results and explains when to retry.
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
