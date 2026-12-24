@@ -483,8 +483,8 @@ export class ServerPullRequestApi implements PullRequestApi {
             return {
                 file: getFileNameFromPaths(diffStat.source?.toString, diffStat.destination?.toString),
                 status: status,
-                linesAdded: sourceAdditions.size + destinationAdditions.size,
-                linesRemoved: sourceDeletions.size + destinationDeletions.size,
+                linesAdded: destinationAdditions.size,
+                linesRemoved: sourceDeletions.size,
                 oldPath: diffStat.source?.toString,
                 newPath: diffStat.destination?.toString,
                 hunkMeta: {
