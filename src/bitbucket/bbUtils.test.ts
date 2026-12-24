@@ -35,6 +35,7 @@ import {
     getBitbucketRemotes,
     parseGitUrl,
     siteDetailsForRemote,
+    tryParseGitUrl,
     urlForRemote,
     workspaceRepoFor,
 } from './bbUtils';
@@ -130,6 +131,29 @@ describe('bbUtils', () => {
 
             expect(result.owner).toBe('TESTPROJECT');
             expect(result.full_name).toBe('TESTPROJECT/testrepo');
+        });
+    });
+
+    describe('tryParseGitUrl', () => {
+        it('should return the parsed URL when parsing succeeds', () => {
+            mockGitUrlParse.mockReturnValue({
+                owner: 'testuser',
+                name: 'testrepo',
+                resource: 'bitbucket.org',
+            } as any);
+
+            const result = tryParseGitUrl('git@bitbucket.org:testuser/testrepo.git');
+
+            expect(result?.resource).toBe('bitbucket.org');
+            expect(result?.owner).toBe('testuser');
+        });
+
+        it('should return undefined when the URL cannot be parsed', () => {
+            mockGitUrlParse.mockImplementation(() => {
+                throw new Error('URL parsing failed.');
+            });
+
+            expect(tryParseGitUrl('/path/to/local/mirror')).toBeUndefined();
         });
     });
 
@@ -337,6 +361,23 @@ describe('bbUtils', () => {
 
             expect(result).toBeUndefined();
         });
+
+        it('should return undefined for remotes with unparseable URLs', () => {
+            const mockRemote: Remote = {
+                name: 'local',
+                fetchUrl: '/path/to/local/mirror',
+                isReadOnly: false,
+            };
+
+            mockGitUrlParse.mockImplementation(() => {
+                throw new Error('URL parsing failed.');
+            });
+
+            const result = siteDetailsForRemote(mockRemote);
+
+            expect(result).toBeUndefined();
+            expect(Container.siteManager.getSiteForHostname).not.toHaveBeenCalled();
+        });
     });
 
     describe('bitbucketSiteForRemote', () => {
@@ -380,6 +421,22 @@ describe('bbUtils', () => {
             } as any);
 
             (Container.siteManager.getSiteForHostname as jest.Mock).mockReturnValue(undefined);
+
+            const result = bitbucketSiteForRemote(mockRemote);
+
+            expect(result).toBeUndefined();
+        });
+
+        it('should return undefined for remotes with unparseable URLs', () => {
+            const mockRemote: Remote = {
+                name: 'local',
+                fetchUrl: '/path/to/local/mirror',
+                isReadOnly: false,
+            };
+
+            mockGitUrlParse.mockImplementation(() => {
+                throw new Error('URL parsing failed.');
+            });
 
             const result = bitbucketSiteForRemote(mockRemote);
 
@@ -604,6 +661,52 @@ describe('bbUtils', () => {
 
             // Should prefer 'origin' over 'upstream' based on preferredRemotes config
             expect(result.mainSiteRemote.remote).toBe(mockOriginRemote);
+        });
+
+        it('should keep the Bitbucket remote when another remote has an unparseable URL', () => {
+            const mockOriginRemote: Remote = {
+                name: 'origin',
+                fetchUrl: 'ssh://git@bitbucket.example.com:7999/proj/repo.git',
+                isReadOnly: false,
+            };
+            const mockLocalRemote: Remote = {
+                name: 'local',
+                fetchUrl: '/path/to/local/mirror',
+                isReadOnly: false,
+            };
+            const mockRepository: Repository = {
+                rootUri: { toString: () => '/path/to/repo' } as any,
+                state: {
+                    remotes: [mockOriginRemote, mockLocalRemote],
+                } as RepositoryState,
+            } as Repository;
+
+            mockGitUrlParse.mockImplementation((url: string) => {
+                if (url === mockLocalRemote.fetchUrl) {
+                    throw new Error('URL parsing failed.');
+                }
+                return {
+                    resource: 'bitbucket.example.com',
+                    source: 'bitbucket.example.com',
+                    owner: 'proj',
+                    name: 'repo',
+                } as any;
+            });
+
+            (Container.siteManager.getSiteForHostname as jest.Mock).mockReturnValue(mockSiteInfo);
+
+            expect(getBitbucketRemotes(mockRepository)).toEqual([mockOriginRemote]);
+
+            const result = workspaceRepoFor(mockRepository);
+
+            expect(result.mainSiteRemote).toEqual({
+                site: { details: mockSiteInfo, ownerSlug: 'proj', repoSlug: 'repo' },
+                remote: mockOriginRemote,
+            });
+            expect(result.siteRemotes).toEqual([
+                { site: { details: mockSiteInfo, ownerSlug: 'proj', repoSlug: 'repo' }, remote: mockOriginRemote },
+                { site: undefined, remote: mockLocalRemote },
+            ]);
         });
     });
 

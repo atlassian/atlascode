@@ -4,7 +4,7 @@ import { ProductBitbucket } from '../atlclients/authInfo';
 import { OutputLevel } from '../config/model';
 import { Container } from '../container';
 import { Logger } from '../logger';
-import { parseGitUrl, urlForRemote } from './bbUtils';
+import { tryParseGitUrl, urlForRemote } from './bbUtils';
 
 export function showBitbucketDebugInfo() {
     if (Container.config.outputLevel !== OutputLevel.Debug) {
@@ -34,7 +34,7 @@ export function showBitbucketDebugInfo() {
         remotes: wsRepo.siteRemotes.map((siteRemote) => ({
             name: siteRemote.remote.name,
             url: urlForRemote(siteRemote.remote),
-            host: parseGitUrl(urlForRemote(siteRemote.remote)).resource,
+            host: tryParseGitUrl(urlForRemote(siteRemote.remote))?.resource,
             matchingBitbucketSite: siteRemote.site ? siteRemote.site.details.name : 'Not found',
         })),
     }));

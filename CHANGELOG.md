@@ -17,6 +17,7 @@
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 - **Bitbucket**: Pull request diffs now always respect the `files.encoding` setting (e.g. `windows1252`). Previously, file contents fetched from Bitbucket instead of the local git repository were always decoded as UTF-8, so accented characters could display incorrectly depending on which source responded first.
+- **Bitbucket**: A repository with an extra remote that is not a git URL (for example a local filesystem path) is no longer hidden from the Bitbucket views with "URL parsing failed." Such remotes are now skipped and the Bitbucket remote is still detected.
 
 ## What's new in 4.0.34
 
