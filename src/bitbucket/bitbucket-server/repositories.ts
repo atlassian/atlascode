@@ -1,3 +1,4 @@
+import { RemoteSource } from '../../typings/git';
 import { CacheMap } from '../../util/cachemap';
 import { HTTPClient } from '../httpClient';
 import { BitbucketBranchingModel, BitbucketSite, Commit, Repo, RepositoriesApi } from '../model';
@@ -8,6 +9,16 @@ export class ServerRepositoriesApi implements RepositoriesApi {
     private branchingModelCache: CacheMap = new CacheMap();
 
     constructor(private client: HTTPClient) {}
+
+    async getCloneSources(query?: string): Promise<RemoteSource[]> {
+        const { data } = await this.client.get('/rest/api/1.0/repos', { limit: 100, ...(query && { name: query }) });
+        return data.values.map(
+            (repo: { project: { key: string }; slug: string; links: { clone: { href: string }[] } }) => ({
+                name: `${repo.project.key}/${repo.slug}`,
+                url: repo.links.clone.map(({ href }) => href),
+            }),
+        );
+    }
 
     async getMirrorHosts(): Promise<string[]> {
         try {
@@ -53,11 +64,14 @@ export class ServerRepositoriesApi implements RepositoriesApi {
     async getBranches(site: BitbucketSite): Promise<string[]> {
         const { ownerSlug, repoSlug } = site;
 
-        const { data } = await this.client.get(`/rest/api/1.0/projects/${ownerSlug}/repos/${repoSlug}/branches`, {
-            limit: 100,
-        });
-
-        return data.values.map((val: any) => val.displayId);
+        const path = `/rest/api/1.0/projects/${ownerSlug}/repos/${repoSlug}/branches`;
+        let { data } = await this.client.get(path, { limit: 100 });
+        const branches: string[] = data.values.map((branch: { displayId: string }) => branch.displayId);
+        while (data.isLastPage === false && data.nextPageStart !== undefined) {
+            ({ data } = await this.client.get(path, { start: data.nextPageStart, limit: 100 }));
+            branches.push(...data.values.map((branch: { displayId: string }) => branch.displayId));
+        }
+        return branches;
     }
 
     async getBranchingModel(site: BitbucketSite): Promise<BitbucketBranchingModel> {

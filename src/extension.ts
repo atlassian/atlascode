@@ -10,6 +10,7 @@ import { installedEvent, launchedEvent, upgradedEvent } from './analytics';
 import { DetailedSiteInfo, ProductBitbucket, ProductJira } from './atlclients/authInfo';
 import { startListening } from './atlclients/negotiate';
 import { BitbucketContext } from './bitbucket/bbContext';
+import { registerBitbucketRemoteSources } from './bitbucket/remoteSourceProvider';
 import { activate as activateCodebucket } from './codebucket/command/registerCommands';
 import { CommandContext, setCommandContext } from './commandContext';
 import { registerCommands, registerRovoDevCommands } from './commands';
@@ -169,6 +170,7 @@ async function activateBitbucketFeatures() {
         const gitApi = gitExt.getAPI(1);
         const bbContext = new BitbucketContext(gitApi);
         Container.initializeBitbucket(bbContext);
+        Container.context.subscriptions.push(registerBitbucketRemoteSources(gitApi));
     } catch (e) {
         Logger.error(e, 'Activating Bitbucket features failed');
         window.showWarningMessage('Activating Bitbucket features failed');

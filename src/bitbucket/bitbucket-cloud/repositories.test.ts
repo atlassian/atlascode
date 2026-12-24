@@ -89,6 +89,26 @@ describe('CloudRepositoriesApi', () => {
         (cloudRepositoriesApi as any).branchingModelCache = mockBranchingModelCache;
     });
 
+    it('finds clone URLs across the signed-in user’s workspaces and filters by repository name', async () => {
+        mockClient.get
+            .mockResolvedValueOnce({ data: { values: [{ workspace: { slug: 'one' } }], next: 'page2' } })
+            .mockResolvedValueOnce({ data: { values: [{ workspace: { slug: 'two' } }] } })
+            .mockResolvedValueOnce({ data: { values: [] } })
+            .mockResolvedValueOnce({
+                data: {
+                    values: [{ full_name: 'two/a', links: { clone: [{ href: 'https://bitbucket.org/two/a.git' }] } }],
+                },
+            });
+
+        await expect(cloudRepositoriesApi.getCloneSources('a')).resolves.toEqual([
+            { name: 'two/a', url: ['https://bitbucket.org/two/a.git'] },
+        ]);
+        expect(mockClient.get).toHaveBeenCalledWith(
+            '/repositories/two',
+            expect.objectContaining({ q: 'name ~ "a" OR full_name ~ "a"' }),
+        );
+    });
+
     describe('getMirrorHosts', () => {
         it('should return an empty array', async () => {
             const result = await cloudRepositoriesApi.getMirrorHosts();
@@ -210,16 +230,19 @@ describe('CloudRepositoriesApi', () => {
     describe('getBranches', () => {
         it('should return list of branch names', async () => {
             const mockBranchesResponse = {
-                values: [{ name: 'main' }, { name: 'develop' }, { name: 'feature/test' }],
+                values: [{ name: 'main' }, { name: 'develop' }],
+                next: 'next-branches-page',
             };
 
-            mockClient.get.mockResolvedValue({ data: mockBranchesResponse });
+            mockClient.get
+                .mockResolvedValueOnce({ data: mockBranchesResponse })
+                .mockResolvedValueOnce({ data: { values: [{ name: 'feature/test' }] } });
 
             const result = await cloudRepositoriesApi.getBranches(mockSite);
 
             expect(mockClient.get).toHaveBeenCalledWith('/repositories/testowner/testrepo/refs/branches', {
                 pagelen: 100,
-                fields: 'values.name',
+                fields: 'next,values.name',
             });
 
             expect(result).toEqual(['main', 'develop', 'feature/test']);
