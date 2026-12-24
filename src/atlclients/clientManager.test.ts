@@ -144,6 +144,7 @@ describe('ClientManager', () => {
             refreshAccessToken: jest.fn(),
             onDidAuthChange: jest.fn().mockReturnValue({ dispose: jest.fn() }),
             setOnOAuthApiUnauthorized: jest.fn(),
+            setOnOAuthAccessTokenChanged: jest.fn(),
         };
 
         // Mock Container
@@ -325,6 +326,16 @@ describe('ClientManager', () => {
             await clientManager.removeClient(mockCloudSite);
 
             expect(mockCacheMap.deleteItem).toHaveBeenCalledWith(expect.stringContaining(mockCloudSite.credentialId));
+        });
+
+        it('should remove client from cache when the OAuth access token changes', () => {
+            const onAccessTokenChanged = mockCredentialManager.setOnOAuthAccessTokenChanged.mock.calls[0][0];
+
+            onAccessTokenChanged(mockCloudSite);
+
+            expect(mockCacheMap.deleteItem).toHaveBeenCalledWith(
+                `${mockCloudSite.credentialId} - ${mockCloudSite.baseApiUrl}`,
+            );
         });
     });
 

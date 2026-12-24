@@ -17,6 +17,7 @@
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
 - **Jira**: The Create Jira Issue action no longer appears when a trigger like `TODO` is part of a longer word like `TODONOW`.
 - **Bitbucket**: Pull request diffs now always respect the `files.encoding` setting (e.g. `windows1252`). Previously, file contents fetched from Bitbucket instead of the local git repository were always decoded as UTF-8, so accented characters could display incorrectly depending on which source responded first.
+- **Bitbucket**: With several VS Code windows open, the windows that don't refresh credentials now switch to the new access token after another window refreshes it. Previously they kept using the old token until Bitbucket revoked it, which caused a 401 and a "Credentials refused" notification after every token refresh.
 
 ## What's new in 4.0.34
 
