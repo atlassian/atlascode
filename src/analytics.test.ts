@@ -762,6 +762,46 @@ describe('analytics', () => {
         });
     });
 
+    describe('Issue suggestion events', () => {
+        beforeEach(() => {
+            setProcessPlatform('win32');
+            mockedData.getFirstAAID_value = 'some-user-id';
+        });
+
+        it('creates issueSuggestion generated without backend attributes when none are given (Alta gate off)', async () => {
+            const event = await analytics.issueSuggestionGeneratedEvent();
+
+            expect(event.trackEvent.action).toEqual('generated');
+            expect(event.trackEvent.actionSubject).toEqual('issueSuggestion');
+            expect(event.trackEvent.attributes ?? {}).not.toHaveProperty('backend');
+        });
+
+        it('creates issueSuggestion generated with backend alta (Alta gate on)', async () => {
+            const event = await analytics.issueSuggestionGeneratedEvent({ backend: 'alta' });
+
+            expect(event.trackEvent.action).toEqual('generated');
+            expect(event.trackEvent.actionSubject).toEqual('issueSuggestion');
+            expect(event.trackEvent.attributes).toEqual(expect.objectContaining({ backend: 'alta' }));
+        });
+
+        it('creates issueSuggestion failed with only the error when no backend attributes are given (Alta gate off)', async () => {
+            const event = await analytics.issueSuggestionFailedEvent('Network error');
+
+            expect(event.trackEvent.action).toEqual('failed');
+            expect(event.trackEvent.actionSubject).toEqual('issueSuggestion');
+            expect(event.trackEvent.attributes.error).toEqual('Network error');
+            expect(event.trackEvent.attributes).not.toHaveProperty('backend');
+        });
+
+        it('creates issueSuggestion failed with backend alta (Alta gate on)', async () => {
+            const event = await analytics.issueSuggestionFailedEvent('[504] Gateway Timeout', { backend: 'alta' });
+
+            expect(event.trackEvent.attributes).toEqual(
+                expect.objectContaining({ error: '[504] Gateway Timeout', backend: 'alta' }),
+            );
+        });
+    });
+
     // Utility function tests
     describe('Analytics utility functions', () => {
         // We need to directly access the utility functions to test them

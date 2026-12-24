@@ -4,7 +4,12 @@ import { AxonFeedbackSubmitter } from 'src/feedback/JSDSubmitter';
 import { Logger } from 'src/logger';
 import { Uri, window, workspace } from 'vscode';
 
-import { fetchIssueSuggestions } from '../../atlclients/issueBuilder';
+import { IssueSuggestionBackendAttributes } from '../../analyticsTypes';
+import {
+    fetchIssueSuggestions,
+    isAltaIssueSuggestionsEnabled,
+    IssueSuggestionsError,
+} from '../../atlclients/issueBuilder';
 import { IssueSuggestionContextLevel, IssueSuggestionSettings, SimplifiedTodoIssueData } from '../../config/model';
 
 export class IssueSuggestionManager {
@@ -39,14 +44,20 @@ export class IssueSuggestionManager {
         return this.settings;
     }
 
-    async generateIssueSuggestion(data: SimplifiedTodoIssueData) {
+    /**
+     * `useAlta` is the caller's reading of the Alta gate for this request, passed on to `fetchIssueSuggestions`.
+     * Without one, the gate is read here.
+     */
+    async generateIssueSuggestion(data: SimplifiedTodoIssueData, useAlta: boolean = isAltaIssueSuggestionsEnabled()) {
         const { prompt, context } = this.createSuggestionPrompt(data, this.settings.level);
         try {
             const suggestionSite = getSelectedSite();
             if (!suggestionSite) {
-                throw new Error('No site selected for issue suggestions');
+                // With the Alta gate on, this failure is reported with `backend` too, like every gate-on failure.
+                const message = 'No site selected for issue suggestions';
+                throw useAlta ? new IssueSuggestionsError(message) : new Error(message);
             }
-            const response = await fetchIssueSuggestions(suggestionSite, prompt, context);
+            const response = await fetchIssueSuggestions(suggestionSite, prompt, context, useAlta);
             const issue = response.suggestedIssues[0];
             if (!issue) {
                 return {
@@ -56,7 +67,10 @@ export class IssueSuggestionManager {
                 };
             }
 
-            Container.analyticsApi.fireIssueSuggestionGeneratedEvent();
+            // `backend` is set only while the Alta gate is on, so gate-off events are unchanged.
+            Container.analyticsApi.fireIssueSuggestionGeneratedEvent(
+                response.backend ? { backend: response.backend } : undefined,
+            );
 
             return {
                 summary: issue.fieldValues.summary,
@@ -65,9 +79,14 @@ export class IssueSuggestionManager {
             };
         } catch (error) {
             Logger.error(error, 'Error fetching issue suggestions');
-            Container.analyticsApi.fireIssueSuggestionFailedEvent({
-                error: error.message,
-            });
+            const backendAttributes: IssueSuggestionBackendAttributes | undefined =
+                error instanceof IssueSuggestionsError ? { backend: error.backend } : undefined;
+            Container.analyticsApi.fireIssueSuggestionFailedEvent(
+                {
+                    error: error.message,
+                },
+                backendAttributes,
+            );
             window.showErrorMessage('Error fetching issue suggestions: ' + error.message);
             return this.generateDummyIssueSuggestion(data);
         }
@@ -83,9 +102,10 @@ export class IssueSuggestionManager {
         };
     }
 
-    async generate(data: SimplifiedTodoIssueData) {
+    /** `useAlta`: see `generateIssueSuggestion`. It's ignored when AI suggestions are off, as no service is called. */
+    async generate(data: SimplifiedTodoIssueData, useAlta?: boolean) {
         return this.settings.isEnabled && this.settings.isAvailable
-            ? this.generateIssueSuggestion(data)
+            ? this.generateIssueSuggestion(data, useAlta)
             : this.generateDummyIssueSuggestion(data);
     }
 

@@ -59,6 +59,7 @@ jest.mock('../../container', () => ({
             createOrShow: jest.fn(),
             fastUpdateFields: jest.fn().mockResolvedValue(undefined),
             setGeneratingIssueSuggestions: jest.fn(),
+            generateAndApplyIssueSuggestion: jest.fn().mockResolvedValue(undefined),
         },
         analyticsClient: {
             sendTrackEvent: jest.fn(),
@@ -90,6 +91,10 @@ describe('createIssue', () => {
             await createIssue(todoData);
 
             expect(Container.createIssueWebview.createOrShow).toHaveBeenCalled();
+            expect(Container.createIssueWebview.generateAndApplyIssueSuggestion).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ summary: 'Test summary', context: 'This is a test context' }),
+            );
 
             expect(startIssueCreationEvent).toHaveBeenCalledWith('todoComment', ProductJira);
 

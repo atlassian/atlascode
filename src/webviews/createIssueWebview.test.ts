@@ -4,7 +4,10 @@ import { expansionCastTo } from 'testsutil';
 import { Position, Uri, window } from 'vscode';
 
 import { DetailedSiteInfo, emptySiteInfo, ProductJira } from '../atlclients/authInfo';
+import { isAltaIssueSuggestionsEnabled } from '../atlclients/issueBuilder';
+import { IssueSuggestionManager } from '../commands/jira/issueSuggestionManager';
 import { configuration } from '../config/configuration';
+import { IssueSuggestionContextLevel, SimplifiedTodoIssueData } from '../config/model';
 import { Container } from '../container';
 import * as fetchIssue from '../jira/fetchIssue';
 import { WebViewID } from '../lib/ipc/models/common';
@@ -100,6 +103,11 @@ jest.mock('src/util/featureFlags', () => ({
     Experiments: {
         AtlascodePerformanceExperiment: 'atlascode-performance-experiment',
     },
+}));
+
+jest.mock('../atlclients/issueBuilder', () => ({
+    ...jest.requireActual('../atlclients/issueBuilder'),
+    isAltaIssueSuggestionsEnabled: jest.fn().mockReturnValue(false),
 }));
 
 jest.mock('../views/jira/searchJiraHelper', () => ({
@@ -1225,6 +1233,548 @@ describe('CreateIssueWebview', () => {
                 siteId: inputSite.id,
                 projectKey: 'TEST',
                 issueTypeId: 'issueType-1',
+            });
+        });
+    });
+
+    describe('generateAndApplyIssueSuggestion', () => {
+        const todoData: SimplifiedTodoIssueData = {
+            summary: ': retry the upload',
+            context: '// TODO: retry the upload',
+            position: { line: 4, character: 7 },
+            uri: 'file:///test/src/upload.ts',
+        };
+
+        const aiSuggestionsOn = { isEnabled: true, isAvailable: true, level: IssueSuggestionContextLevel.CodeContext };
+
+        /** A suggestion request whose answer the test releases when it wants, as a late answer would arrive. */
+        const deferredManager = (settings = aiSuggestionsOn) => {
+            let answer!: (suggestion: { summary: string; description: string }) => void;
+            const manager = {
+                getSuggestionSettings: () => settings,
+                generate: jest.fn(
+                    () =>
+                        new Promise<{ summary: string; description: string }>((resolve) => {
+                            answer = resolve;
+                        }),
+                ),
+            };
+            return {
+                manager: manager as unknown as IssueSuggestionManager,
+                answer: (summary: string) => answer({ summary, description: `${summary} description` }),
+            };
+        };
+
+        const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+        /** The messages and field updates, in order, as the panel would receive them. */
+        const timeline = (fastUpdateFields: jest.SpyInstance) => {
+            const calls: unknown[] = [];
+            webviewPostMessageMock.mockImplementation(async (msg: any) => {
+                calls.push(
+                    msg.type === 'setGeneratingIssueSuggestions'
+                        ? `spinner ${msg.isGeneratingIssueSuggestions}`
+                        : msg.type,
+                );
+            });
+            fastUpdateFields.mockImplementation(async (values: any, isIssueSuggestion: boolean) => {
+                calls.push({ fill: values.summary, isIssueSuggestion });
+            });
+            return calls;
+        };
+
+        let fastUpdateFields: jest.SpyInstance;
+
+        beforeEach(() => {
+            fastUpdateFields = jest.spyOn(webview, 'fastUpdateFields');
+        });
+
+        describe('with the Alta gate off', () => {
+            beforeEach(() => (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValue(false));
+
+            it('turns the spinner on, fills the fields and turns it off, as before', async () => {
+                const calls = timeline(fastUpdateFields);
+                const { manager, answer } = deferredManager();
+
+                const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                await flush();
+                answer('AI');
+                await run;
+
+                expect(manager.generate).toHaveBeenCalledWith(todoData, false);
+                expect(calls).toEqual(['spinner true', { fill: 'AI', isIssueSuggestion: false }, 'spinner false']);
+            });
+
+            it("still applies a replaced request's late answer (unchanged behaviour)", async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                second.answer('Fallback text');
+                await secondRun;
+                first.answer('Late AI');
+                await firstRun;
+
+                expect(calls).toEqual([
+                    'spinner true',
+                    { fill: 'Fallback text', isIssueSuggestion: false },
+                    'spinner false',
+                    { fill: 'Late AI', isIssueSuggestion: false },
+                ]);
+            });
+        });
+
+        describe('with the Alta gate on', () => {
+            beforeEach(() => (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValue(true));
+            afterEach(() => (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValue(false));
+
+            it('tells the panel the request started and marks the answer as a suggestion', async () => {
+                const calls = timeline(fastUpdateFields);
+                const { manager, answer } = deferredManager();
+
+                const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                await flush();
+                answer('AI');
+                await run;
+
+                expect(manager.generate).toHaveBeenCalledWith(todoData, true);
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    { fill: 'AI', isIssueSuggestion: true },
+                    'spinner false',
+                ]);
+            });
+
+            it('reads the gate once and gives that reading to the request, though the gate changes meanwhile', async () => {
+                // Off when the request starts, on by the time the service would be picked.
+                (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValueOnce(false).mockReturnValue(true);
+                const calls = timeline(fastUpdateFields);
+                const { manager, answer } = deferredManager();
+
+                const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                await flush();
+                answer('Convo-ai text');
+                await run;
+
+                expect(isAltaIssueSuggestionsEnabled).toHaveBeenCalledTimes(1);
+                expect(manager.generate).toHaveBeenCalledWith(todoData, false);
+                expect(calls).toEqual([
+                    'spinner true',
+                    { fill: 'Convo-ai text', isIssueSuggestion: false },
+                    'spinner false',
+                ]);
+            });
+
+            describe('when the answer has to wait for a form refresh', () => {
+                let issueTypeUI: IssueTypeUI<DetailedSiteInfo>;
+
+                /** The Summary of each field update the panel received, in order. */
+                const filledSummaries = () =>
+                    webviewPostMessageMock.mock.calls
+                        .map(([msg]) => msg)
+                        .filter((msg: any) => msg.type === 'update')
+                        .map((msg: any) => msg.fieldValues?.summary);
+
+                beforeEach(() => {
+                    // The real fastUpdateFields, which waits while the form refreshes.
+                    fastUpdateFields.mockRestore();
+                    issueTypeUI = { ...mockCreateMetaResult.issueTypeUIs['issueType-1'] };
+                    webview['_siteDetails'] = mockSiteDetails;
+                    webview['_currentProject'] = mockProject;
+                    webview['_selectedIssueTypeId'] = 'issueType-1';
+                    webview['_screenData'] = { ...mockCreateMetaResult, issueTypeUIs: { 'issueType-1': issueTypeUI } };
+                    // For example, the user changed the issue type just before the answer arrived.
+                    webview['isRefeshing'] = true;
+                });
+
+                it("drops the waiting answer when a newer request starts, so it can't replace the newer one", async () => {
+                    const first = deferredManager();
+                    const second = deferredManager();
+
+                    const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                    await flush();
+                    // Still the newest request when it arrives, so it starts waiting for the refresh.
+                    first.answer('Old AI');
+                    await flush();
+                    const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                    await flush();
+                    second.answer('New AI');
+                    await flush();
+                    webview['isRefeshing'] = false;
+                    await Promise.all([firstRun, secondRun]);
+
+                    expect(filledSummaries()).toEqual(['New AI']);
+                    expect(issueTypeUI.fieldValues.summary).toBe('New AI');
+                });
+
+                it("drops a gate-off request's waiting answer when a newer Alta request starts meanwhile", async () => {
+                    const first = deferredManager();
+                    const second = deferredManager();
+
+                    (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValueOnce(false);
+                    const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                    await flush();
+                    first.answer('Old convo-ai text');
+                    await flush();
+                    const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                    await flush();
+                    second.answer('New AI');
+                    await flush();
+                    webview['isRefeshing'] = false;
+                    await Promise.all([firstRun, secondRun]);
+
+                    expect(filledSummaries()).toEqual(['New AI']);
+                    expect(issueTypeUI.fieldValues.summary).toBe('New AI');
+                });
+
+                it('drops the waiting answer when the panel opens a new form meanwhile', async () => {
+                    const { manager, answer } = deferredManager();
+
+                    const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                    await flush();
+                    answer('Late AI');
+                    await flush();
+                    // A new form, as `initialize` starts when the user opens Create Jira Issue again.
+                    webview['_issueSuggestionFormId']++;
+                    webview['isRefeshing'] = false;
+                    await run;
+
+                    expect(filledSummaries()).toEqual([]);
+                    expect(issueTypeUI.fieldValues.summary).not.toBe('Late AI');
+                });
+
+                it('applies the waiting answer once the refresh ends when nothing replaced it', async () => {
+                    const { manager, answer } = deferredManager();
+
+                    const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                    await flush();
+                    answer('AI');
+                    await flush();
+                    expect(filledSummaries()).toEqual([]);
+                    webview['isRefeshing'] = false;
+                    await run;
+
+                    expect(filledSummaries()).toEqual(['AI']);
+                });
+            });
+
+            it('drops the late answer of a request the user replaced, such as by unticking "Use Rovo Dev"', async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                second.answer('Fallback text');
+                await secondRun;
+                // Alta retried inside its 25 s deadline: the first answer arrives after the second.
+                first.answer('Late AI');
+                await firstRun;
+
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    'issueSuggestionRequestStarted',
+                    { fill: 'Fallback text', isIssueSuggestion: true },
+                    'spinner false',
+                ]);
+            });
+
+            it("keeps the spinner on for the newer request when the replaced one's answer arrives first", async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                first.answer('Replaced AI');
+                await firstRun;
+
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    'issueSuggestionRequestStarted',
+                ]);
+
+                second.answer('New AI');
+                await secondRun;
+
+                expect(calls.slice(3)).toEqual([{ fill: 'New AI', isIssueSuggestion: true }, 'spinner false']);
+            });
+
+            it('drops its late answer when a newer request starts after the gate turned off', async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                // For example, Statsig finished loading or the primary site changed.
+                (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValue(false);
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                second.answer('Convo-ai text');
+                await secondRun;
+                first.answer('Late AI');
+                await firstRun;
+
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    { fill: 'Convo-ai text', isIssueSuggestion: false },
+                    'spinner false',
+                ]);
+            });
+
+            it("drops a gate-off request's late answer once a newer Alta request started, so it can't replace that one's", async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                // The gate is still off for the first request, for example while Statsig loads, and on for the second.
+                (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValueOnce(false);
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                second.answer('New AI');
+                await secondRun;
+                first.answer('Old convo-ai text');
+                await firstRun;
+
+                expect(first.manager.generate).toHaveBeenCalledWith(todoData, false);
+                expect(second.manager.generate).toHaveBeenCalledWith(todoData, true);
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    { fill: 'New AI', isIssueSuggestion: true },
+                    'spinner false',
+                ]);
+            });
+
+            it("keeps the spinner on for the newer Alta request when a gate-off request's answer arrives first", async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+
+                (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValueOnce(false);
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                first.answer('Old convo-ai text');
+                await firstRun;
+
+                expect(calls).toEqual(['spinner true', 'issueSuggestionRequestStarted']);
+
+                second.answer('New AI');
+                await secondRun;
+
+                expect(calls.slice(2)).toEqual([{ fill: 'New AI', isIssueSuggestion: true }, 'spinner false']);
+            });
+
+            it("still applies a gate-off request's answer when the newer request is gate-off too", async () => {
+                const calls = timeline(fastUpdateFields);
+                const first = deferredManager();
+                const second = deferredManager();
+                const third = deferredManager();
+
+                // Alta, then two gate-off requests: only the Alta one is dropped, and gate-off ones behave as before.
+                const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                await flush();
+                (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValue(false);
+                const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                await flush();
+                const thirdRun = webview.generateAndApplyIssueSuggestion(third.manager, todoData);
+                await flush();
+                third.answer('Third');
+                await thirdRun;
+                second.answer('Second');
+                await secondRun;
+                first.answer('First AI');
+                await firstRun;
+
+                expect(calls).toEqual([
+                    'spinner true',
+                    'issueSuggestionRequestStarted',
+                    { fill: 'Third', isIssueSuggestion: false },
+                    'spinner false',
+                    { fill: 'Second', isIssueSuggestion: false },
+                ]);
+            });
+
+            describe('when the spinner message is slow to reach the panel', () => {
+                let releaseSpinner: () => void;
+                let calls: unknown[];
+
+                beforeEach(() => {
+                    calls = timeline(fastUpdateFields);
+                    const record = webviewPostMessageMock.getMockImplementation()!;
+                    webviewPostMessageMock.mockImplementation((msg: any) => {
+                        record(msg);
+                        // Only the first "spinner on" message is slow; the panel skips repeats while it's on.
+                        return msg.type === 'setGeneratingIssueSuggestions' && msg.isGeneratingIssueSuggestions
+                            ? new Promise<void>((resolve) => (releaseSpinner = resolve))
+                            : Promise.resolve();
+                    });
+                });
+
+                it("doesn't send a replaced request's start message, which would reset the newer request's record of the user's edits", async () => {
+                    const first = deferredManager();
+                    const second = deferredManager();
+
+                    const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                    await flush();
+                    // The spinner is already on, so the second request sends its start message at once, and the user
+                    // can edit the form before the first request resumes.
+                    const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                    await flush();
+                    releaseSpinner();
+                    await flush();
+                    second.answer('New AI');
+                    await secondRun;
+
+                    expect(calls).toEqual([
+                        'spinner true',
+                        'issueSuggestionRequestStarted',
+                        { fill: 'New AI', isIssueSuggestion: true },
+                        'spinner false',
+                    ]);
+                    expect(first.manager.generate).not.toHaveBeenCalled();
+                    await firstRun;
+                });
+
+                it('sends nothing for a request whose form the panel replaced while the spinner message was on its way', async () => {
+                    const { manager } = deferredManager();
+
+                    const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                    await flush();
+                    // A new form, as `initialize` starts when the user opens Create Jira Issue again.
+                    webview['_issueSuggestionFormId']++;
+                    releaseSpinner();
+                    await run;
+
+                    expect(manager.generate).not.toHaveBeenCalled();
+                    expect(calls).toEqual(['spinner true', 'spinner false']);
+                });
+
+                it("doesn't call convo-ai for a gate-off request that a newer Alta request replaced meanwhile", async () => {
+                    const first = deferredManager();
+                    const second = deferredManager();
+
+                    (isAltaIssueSuggestionsEnabled as jest.Mock).mockReturnValueOnce(false);
+                    const firstRun = webview.generateAndApplyIssueSuggestion(first.manager, todoData);
+                    await flush();
+                    const secondRun = webview.generateAndApplyIssueSuggestion(second.manager, todoData);
+                    await flush();
+                    releaseSpinner();
+                    await flush();
+                    second.answer('New AI');
+                    await secondRun;
+
+                    expect(calls).toEqual([
+                        'spinner true',
+                        'issueSuggestionRequestStarted',
+                        { fill: 'New AI', isIssueSuggestion: true },
+                        'spinner false',
+                    ]);
+                    expect(first.manager.generate).not.toHaveBeenCalled();
+                    await firstRun;
+                });
+            });
+
+            it('drops a late answer for a form the panel has since replaced, and turns the spinner off', async () => {
+                const calls = timeline(fastUpdateFields);
+                const { manager, answer } = deferredManager();
+
+                const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                await flush();
+                // The user opens Create Jira Issue again, for example from the explorer.
+                await webview.initialize();
+                answer('Late AI');
+                await run;
+
+                const suggestionCalls = calls.filter(
+                    (call) =>
+                        typeof call !== 'string' ||
+                        call.startsWith('spinner') ||
+                        call === 'issueSuggestionRequestStarted',
+                );
+                expect(suggestionCalls).toEqual(['spinner true', 'issueSuggestionRequestStarted', 'spinner false']);
+            });
+
+            it("doesn't read the gate when AI suggestions are off, and fills the TODO's text as before", async () => {
+                const calls = timeline(fastUpdateFields);
+                const { manager, answer } = deferredManager({ ...aiSuggestionsOn, isEnabled: false });
+
+                const run = webview.generateAndApplyIssueSuggestion(manager, todoData);
+                await flush();
+                answer('TODO text');
+                await run;
+
+                expect(isAltaIssueSuggestionsEnabled).not.toHaveBeenCalled();
+                expect(calls).toEqual([
+                    'spinner true',
+                    { fill: 'TODO text', isIssueSuggestion: false },
+                    'spinner false',
+                ]);
+            });
+
+            it('turns the spinner off when the request fails', async () => {
+                const calls = timeline(fastUpdateFields);
+                const manager = {
+                    getSuggestionSettings: () => aiSuggestionsOn,
+                    generate: jest.fn().mockRejectedValue(new Error('boom')),
+                } as unknown as IssueSuggestionManager;
+
+                await expect(webview.generateAndApplyIssueSuggestion(manager, todoData)).rejects.toThrow('boom');
+
+                expect(calls).toEqual(['spinner true', 'issueSuggestionRequestStarted', 'spinner false']);
+            });
+        });
+
+        describe('fastUpdateFields', () => {
+            // fastUpdateFields writes into the cached screen data, so each test gets its own copy of the fixture's.
+            let issueTypeUI: IssueTypeUI<DetailedSiteInfo>;
+
+            beforeEach(() => {
+                fastUpdateFields.mockRestore();
+                issueTypeUI = { ...mockCreateMetaResult.issueTypeUIs['issueType-1'] };
+                webview['_siteDetails'] = mockSiteDetails;
+                webview['_currentProject'] = mockProject;
+                webview['_selectedIssueTypeId'] = 'issueType-1';
+                webview['_screenData'] = { ...mockCreateMetaResult, issueTypeUIs: { 'issueType-1': issueTypeUI } };
+            });
+
+            it('posts the cached screen data unchanged when not marked', async () => {
+                await webview.fastUpdateFields({ summary: 'AI', description: 'AI description' });
+
+                const posted = webviewPostMessageMock.mock.calls[0][0];
+                expect(posted).toBe(issueTypeUI);
+                expect(posted).not.toHaveProperty('isIssueSuggestion');
+                expect(posted.fieldValues).toEqual(expect.objectContaining({ summary: 'AI' }));
+            });
+
+            it('marks a suggestion on a copy, leaving the cached screen data unmarked', async () => {
+                const fixtureFieldValues = mockCreateMetaResult.issueTypeUIs['issueType-1'].fieldValues;
+
+                await webview.fastUpdateFields({ summary: 'AI', description: 'AI description' }, true);
+
+                const posted = webviewPostMessageMock.mock.calls[0][0];
+                expect(posted).toEqual(expect.objectContaining({ type: 'update', isIssueSuggestion: true }));
+                expect(posted.fieldValues).toEqual(expect.objectContaining({ summary: 'AI' }));
+                expect(issueTypeUI).not.toHaveProperty('isIssueSuggestion');
+                expect(issueTypeUI.fieldValues).toEqual(expect.objectContaining({ summary: 'AI' }));
+                expect(mockCreateMetaResult.issueTypeUIs['issueType-1'].fieldValues).toBe(fixtureFieldValues);
             });
         });
     });

@@ -9,6 +9,7 @@ import {
     ErrorProductArea,
     FeedbackSentEvent,
     IssueAbandonedAnalyticsData,
+    IssueSuggestionBackendAttributes,
     UIErrorInfo,
     WorkItemAbandonedAnalyticsData,
 } from './analyticsTypes';
@@ -507,12 +508,20 @@ export async function feedbackSentEvent(event: FeedbackSentEvent): Promise<Track
     return trackEvent('feedbackSent', 'atlascode', { attributes: { ...event } });
 }
 
-export async function issueSuggestionGeneratedEvent(): Promise<TrackEvent> {
-    return trackEvent('generated', 'issueSuggestion');
+/** `backend` is set only while the Alta gate is on; gate-off events are unchanged. */
+export async function issueSuggestionGeneratedEvent(
+    backendAttributes?: IssueSuggestionBackendAttributes,
+): Promise<TrackEvent> {
+    return backendAttributes
+        ? trackEvent('generated', 'issueSuggestion', { attributes: { ...backendAttributes } })
+        : trackEvent('generated', 'issueSuggestion');
 }
 
-export async function issueSuggestionFailedEvent(error: string): Promise<TrackEvent> {
-    return trackEvent('failed', 'issueSuggestion', { attributes: { error } });
+export async function issueSuggestionFailedEvent(
+    error: string,
+    backendAttributes?: IssueSuggestionBackendAttributes,
+): Promise<TrackEvent> {
+    return trackEvent('failed', 'issueSuggestion', { attributes: { error, ...backendAttributes } });
 }
 
 export async function sentryCapturedExceptionFailedEvent(error: string): Promise<TrackEvent> {

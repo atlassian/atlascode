@@ -56,18 +56,11 @@ export async function createIssueCommand(data: Uri | TodoIssueData | undefined, 
         );
 
         try {
-            await Container.createIssueWebview.setGeneratingIssueSuggestions(true);
-            await suggestionManager.generate(todoData).then(async (suggestion) => {
-                await Container.createIssueWebview.fastUpdateFields({
-                    summary: suggestion.summary,
-                    description: suggestion.description,
-                });
-            });
+            // Turns the spinner off when it's done
+            await Container.createIssueWebview.generateAndApplyIssueSuggestion(suggestionManager, todoData);
         } catch (error) {
             // The view is already created with legacy logic, do nothing
             Logger.error(error, 'Error generating issue suggestion settings');
-        } finally {
-            await Container.createIssueWebview.setGeneratingIssueSuggestions(false);
         }
 
         startIssueCreationEvent(analyticsData.creationSource, ProductJira).then((e) => {

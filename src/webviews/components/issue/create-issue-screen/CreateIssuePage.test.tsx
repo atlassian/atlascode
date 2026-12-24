@@ -495,4 +495,180 @@ describe('CreateIssuePage', () => {
             );
         });
     });
+
+    describe('Late issue suggestions (D11)', () => {
+        const summaryField = {
+            key: 'summary',
+            name: 'Summary',
+            required: true,
+            uiType: UIType.Input,
+            displayOrder: 1,
+            valueType: ValueType.String,
+            advanced: false,
+            isArray: false,
+            schema: 'summary',
+        };
+        const descriptionField = { ...summaryField, key: 'description', name: 'Description', required: false };
+        const labelsField = { ...summaryField, key: 'labels', name: 'Labels', required: false, displayOrder: 3 };
+        const project = { key: 'TEST', name: 'Test Project' };
+        const issuetype = { id: '1', name: 'Task' };
+
+        /** A page whose setState applies at once, so the message handlers can be driven directly. */
+        const newPage = () => {
+            const page = new CreateIssuePage({});
+            page.state = {
+                ...page.state,
+                siteDetails: mockSiteDetails,
+                fields: { summary: summaryField, description: descriptionField, labels: labelsField } as any,
+                fieldValues: {
+                    project,
+                    issuetype,
+                    summary: ': retry the upload',
+                    description: 'File: src/upload.ts\nLine: 4',
+                },
+            };
+            page.setState = ((update: any, callback?: () => void) => {
+                const patch = typeof update === 'function' ? update(page.state, page.props) : update;
+                page.state = { ...page.state, ...patch };
+                callback?.();
+            }) as any;
+            return page;
+        };
+
+        /** The `update` the extension posts for a suggestion: the cached screen data plus the AI fields. */
+        const suggestionUpdate = (summary: string, description: string, marked: boolean) => ({
+            type: 'update',
+            fields: { summary: summaryField, description: descriptionField, labels: labelsField },
+            fieldValues: { project, issuetype, summary, description },
+            selectFieldOptions: {},
+            ...(marked ? { isIssueSuggestion: true } : {}),
+        });
+
+        const userTypes = (page: CreateIssuePage, field: any, value: any) =>
+            (page as any).handleInlineEdit(field, value);
+
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        describe('with the Alta gate on', () => {
+            it("keeps a field the user edited after the 5 s spinner reset, and fills the ones they didn't", async () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'setGeneratingIssueSuggestions', isGeneratingIssueSuggestions: true });
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+
+                jest.advanceTimersByTime(5000);
+                expect(page.state.isGeneratingSuggestions).toBe(false);
+
+                await userTypes(page, summaryField, 'Retry uploads on network errors');
+                // Alta retried inside its 25 s deadline; the answer arrives late.
+                page.onMessageReceived(suggestionUpdate('AI summary', 'AI description', true));
+
+                expect(page.state.fieldValues.summary).toBe('Retry uploads on network errors');
+                expect(page.state.fieldValues.description).toBe('AI description');
+                expect(page.state).not.toHaveProperty('isIssueSuggestion');
+            });
+
+            it('keeps every edited field when Alta answers near its 25 s deadline', async () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'setGeneratingIssueSuggestions', isGeneratingIssueSuggestions: true });
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+                jest.advanceTimersByTime(5000);
+
+                await userTypes(page, summaryField, 'My summary');
+                await userTypes(page, descriptionField, 'My description');
+                await userTypes(page, labelsField, ['backend']);
+                // Alta retried the model call and answered just inside its 25 s deadline.
+                jest.advanceTimersByTime(19000);
+                page.onMessageReceived(suggestionUpdate('Late summary', 'Late description', true));
+
+                expect(page.state.fieldValues).toEqual(
+                    expect.objectContaining({
+                        summary: 'My summary',
+                        description: 'My description',
+                        labels: ['backend'],
+                        project,
+                        issuetype,
+                    }),
+                );
+            });
+
+            it("changes only the Summary and Description, keeping other fields the extension's cache has older", async () => {
+                const page = newPage();
+                // The user picked a label before this request; the extension's cached values don't have it.
+                await userTypes(page, labelsField, ['backend']);
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+
+                page.onMessageReceived({
+                    ...suggestionUpdate('AI summary', 'AI description', true),
+                    fieldValues: {
+                        project,
+                        issuetype,
+                        labels: [],
+                        summary: 'AI summary',
+                        description: 'AI description',
+                    },
+                });
+
+                expect(page.state.fieldValues).toEqual({
+                    project,
+                    issuetype,
+                    labels: ['backend'],
+                    summary: 'AI summary',
+                    description: 'AI description',
+                });
+            });
+
+            it('fills both fields when the user edited nothing', () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+
+                page.onMessageReceived(suggestionUpdate('AI summary', 'AI description', true));
+
+                expect(page.state.fieldValues.summary).toBe('AI summary');
+                expect(page.state.fieldValues.description).toBe('AI description');
+            });
+
+            it('lets a new request the user asked for replace their earlier edits', async () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+                page.onMessageReceived(suggestionUpdate('AI summary', 'AI description', true));
+                await userTypes(page, summaryField, 'My summary');
+
+                // The user ticks "Use Rovo Dev…" again: a new request starts after their edit.
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+                page.onMessageReceived(suggestionUpdate('New AI summary', 'New AI description', true));
+
+                expect(page.state.fieldValues.summary).toBe('New AI summary');
+            });
+
+            it("doesn't apply the guard to an update that isn't a suggestion", async () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'issueSuggestionRequestStarted' });
+                await userTypes(page, summaryField, 'My summary');
+
+                page.onMessageReceived(suggestionUpdate('Screen summary', 'Screen description', false));
+                expect(page.state.fieldValues.summary).toBe('Screen summary');
+
+                // The pending suggestion still keeps what the user typed next.
+                await userTypes(page, summaryField, 'My second summary');
+                page.onMessageReceived(suggestionUpdate('AI summary', 'AI description', true));
+                expect(page.state.fieldValues.summary).toBe('My second summary');
+                expect(page.state.fieldValues.description).toBe('AI description');
+            });
+        });
+
+        describe('with the Alta gate off', () => {
+            it('still overwrites edits with a late suggestion (unchanged behaviour)', async () => {
+                const page = newPage();
+                page.onMessageReceived({ type: 'setGeneratingIssueSuggestions', isGeneratingIssueSuggestions: true });
+                jest.advanceTimersByTime(5000);
+
+                await userTypes(page, summaryField, 'My summary');
+                page.onMessageReceived(suggestionUpdate('AI summary', 'AI description', false));
+
+                expect(page.state.fieldValues.summary).toBe('AI summary');
+                expect(page.state.fieldValues.description).toBe('AI description');
+            });
+        });
+    });
 });

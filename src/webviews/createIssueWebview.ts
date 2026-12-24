@@ -17,6 +17,7 @@ import {
     viewScreenEvent,
 } from '../analytics';
 import { DetailedSiteInfo, emptySiteInfo, Product, ProductJira } from '../atlclients/authInfo';
+import { isAltaIssueSuggestionsEnabled } from '../atlclients/issueBuilder';
 import { buildSuggestionSettings, IssueSuggestionManager } from '../commands/jira/issueSuggestionManager';
 import { showIssue } from '../commands/jira/showIssue';
 import {
@@ -50,6 +51,10 @@ import { OnJiraEditedRefreshDelay } from '../util/time';
 import { SearchJiraHelper } from '../views/jira/searchJiraHelper';
 import { AbstractIssueEditorWebview } from './abstractIssueEditorWebview';
 import { InitializingWebview } from './abstractWebview';
+
+const DROPPED_SUGGESTION_LOG = 'Dropped an issue suggestion answer: a newer request or a new form replaced it';
+const DROPPED_SUGGESTION_REQUEST_LOG =
+    'Dropped an issue suggestion request before sending it: a newer request or a new form replaced it';
 
 export interface PartialIssue {
     uri?: Uri;
@@ -105,6 +110,12 @@ export class CreateIssueWebview
     private _issueSuggestionSettings: IssueSuggestionSettings | undefined;
     private _todoData: SimplifiedTodoIssueData | undefined;
     private _generatingSuggestions: boolean = false;
+    /** Numbers suggestion requests, so that with the Alta gate on a replaced request's late answer is dropped. */
+    private _issueSuggestionRequestId: number = 0;
+    /** The number of the latest request made with the Alta gate on, so an older gate-off request's answer is dropped. */
+    private _latestAltaIssueSuggestionRequestId: number = 0;
+    /** Numbers the forms this panel shows, so that with the Alta gate on an answer for an earlier form is dropped. */
+    private _issueSuggestionFormId: number = 0;
     private _disposables: Disposable[] = [];
 
     // Analytics tracking state
@@ -254,18 +265,8 @@ export class CreateIssueWebview
 
         if (!originallyAvailable && originallyEnabled && !this._generatingSuggestions) {
             // Generate suggestions if the auth change made suggestions available
-            try {
-                const mgr = new IssueSuggestionManager(this._issueSuggestionSettings);
-                await this.setGeneratingIssueSuggestions(true);
-                await mgr.generate(this._todoData).then(async (suggestion) => {
-                    await this.fastUpdateFields({
-                        summary: suggestion.summary,
-                        description: suggestion.description,
-                    });
-                });
-            } finally {
-                await this.setGeneratingIssueSuggestions(false);
-            }
+            const mgr = new IssueSuggestionManager(this._issueSuggestionSettings);
+            await this.generateAndApplyIssueSuggestion(mgr, this._todoData);
         }
     }
 
@@ -295,6 +296,7 @@ export class CreateIssueWebview
     }
 
     async initialize(data?: PartialIssue) {
+        this._issueSuggestionFormId++;
         this._partialIssue = data;
 
         await this.updateSiteAndProject();
@@ -515,7 +517,83 @@ export class CreateIssueWebview
         }
     }
 
-    async fastUpdateFields(fieldValues?: FieldValues) {
+    /**
+     * Sends one suggestion request and puts its Summary and Description into the form.
+     *
+     * With the Alta gate on, an answer can arrive long after the panel re-enables the fields at 5 s, because Alta
+     * retries inside its 25 s deadline. So, for a request made with the gate on:
+     * - its answer is dropped if a newer request started (for example after the user unticks or re-ticks "Use Rovo
+     *   Dev…"), whether or not the gate was on for that one, or if the panel opened a new form meanwhile. This is
+     *   checked when the answer arrives and again just before the fields change, since filling them can wait for a
+     *   form refresh. It's also checked once the spinner message is sent: a request replaced by then sends nothing
+     *   more, so its start message can't reset the panel's record of the edits made since the newer request started;
+     * - it leaves the spinner to a newer request;
+     * - the panel is told when it starts, and its answer is marked as a suggestion, so the panel changes only the
+     *   Summary and Description, and keeps either one the user edited after the request started (`CreateIssuePage`).
+     * A request made with the gate off does what its callers did before: spinner on, generate, fill the fields, spinner
+     * off. The one exception is when a newer request was made with the gate on: then that request owns the form and the
+     * spinner, so the older request's answer is dropped, checked at the same points, and it leaves the spinner on.
+     * The gate is read once per request, and only when AI suggestions are on, since only then is a service
+     * called. That one reading both picks the service (`manager.generate`) and decides the above, so a gate change
+     * during the request can't send it to Alta while its answer is handled as convo-ai's, or the other way round.
+     */
+    async generateAndApplyIssueSuggestion(
+        manager: IssueSuggestionManager,
+        todoData: SimplifiedTodoIssueData,
+    ): Promise<void> {
+        const { isEnabled, isAvailable } = manager.getSuggestionSettings();
+        const useAlta = isEnabled && isAvailable && isAltaIssueSuggestionsEnabled();
+        const requestId = ++this._issueSuggestionRequestId;
+        if (useAlta) {
+            this._latestAltaIssueSuggestionRequestId = requestId;
+        }
+        const formId = this._issueSuggestionFormId;
+        const isNewestRequest = () => requestId === this._issueSuggestionRequestId;
+        const isReplacedByAltaRequest = () => this._latestAltaIssueSuggestionRequestId > requestId;
+        const isWanted = () =>
+            useAlta ? isNewestRequest() && formId === this._issueSuggestionFormId : !isReplacedByAltaRequest();
+
+        try {
+            await this.setGeneratingIssueSuggestions(true);
+            if (!isWanted()) {
+                Logger.debug(DROPPED_SUGGESTION_REQUEST_LOG);
+                return;
+            }
+            if (useAlta) {
+                await this.postMessage({ type: 'issueSuggestionRequestStarted' });
+            }
+
+            const suggestion = await manager.generate(todoData, useAlta);
+            if (!isWanted()) {
+                Logger.debug(DROPPED_SUGGESTION_LOG);
+                return;
+            }
+
+            await this.fastUpdateFields(
+                {
+                    summary: suggestion.summary,
+                    description: suggestion.description,
+                },
+                useAlta,
+                isWanted,
+            );
+        } finally {
+            if (useAlta ? isNewestRequest() : !isReplacedByAltaRequest()) {
+                await this.setGeneratingIssueSuggestions(false);
+            }
+        }
+    }
+
+    /**
+     * `isIssueSuggestion` is passed only while the Alta gate is on; it marks the update as a suggestion's answer.
+     * `isWanted` is checked after any wait for a form refresh, just before the fields change; when it returns false,
+     * nothing changes.
+     */
+    async fastUpdateFields(
+        fieldValues?: FieldValues,
+        isIssueSuggestion: boolean = false,
+        isWanted: () => boolean = () => true,
+    ) {
         if (!this._siteDetails || !this._currentProject) {
             return;
         }
@@ -529,6 +607,11 @@ export class CreateIssueWebview
                 throw new Error('Timeout while waiting for isRefreshing to be false');
             }
             await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+
+        if (!isWanted()) {
+            Logger.debug(DROPPED_SUGGESTION_LOG);
+            return;
         }
 
         if (!this._selectedIssueTypeId) {
@@ -549,7 +632,8 @@ export class CreateIssueWebview
         createData.type = 'update';
         createData.transformerProblems = Container.config.jira.showCreateIssueProblems ? this._screenData.problems : {};
 
-        this.postMessage(createData);
+        // A copy, so the marker doesn't stay on the cached screen data.
+        this.postMessage(isIssueSuggestion ? { ...createData, isIssueSuggestion: true } : createData);
     }
 
     async forceUpdateFields(fieldValues?: FieldValues) {
@@ -1097,16 +1181,7 @@ export class CreateIssueWebview
                     if (isGenerateIssueSuggestions(msg)) {
                         const { todoData, suggestionSettings } = msg;
                         const suggestionManager = new IssueSuggestionManager(suggestionSettings);
-                        try {
-                            await this.setGeneratingIssueSuggestions(true);
-                            const suggestion = await suggestionManager.generate(todoData);
-                            await this.fastUpdateFields({
-                                summary: suggestion.summary,
-                                description: suggestion.description,
-                            });
-                        } finally {
-                            await this.setGeneratingIssueSuggestions(false);
-                        }
+                        await this.generateAndApplyIssueSuggestion(suggestionManager, todoData);
                     }
                     break;
                 }
