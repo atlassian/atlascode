@@ -138,6 +138,20 @@ describe('Backend', () => {
     });
 
     describe('findRepository', () => {
+        it('should not pick a repository whose folder name is only a prefix', () => {
+            const sibling = { ...mockWorkspaceRepo, rootUri: 'file:///test/proj' };
+            mockGetBitbucketRepositories.mockReturnValue([sibling, mockWorkspaceRepo]);
+
+            expect(backend.findRepository()).toBe(mockWorkspaceRepo);
+        });
+
+        it('should pick the innermost repository', () => {
+            const outer = { ...mockWorkspaceRepo, rootUri: 'file:///test' };
+            mockGetBitbucketRepositories.mockReturnValue([outer, mockWorkspaceRepo]);
+
+            expect(backend.findRepository()).toBe(mockWorkspaceRepo);
+        });
+
         it('should find repository for regular file editor', () => {
             mockGetBitbucketRepositories.mockReturnValue([mockWorkspaceRepo]);
 

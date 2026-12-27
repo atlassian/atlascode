@@ -1,6 +1,7 @@
 import { clientForSite } from '../../bitbucket/bbUtils';
 import { WorkspaceRepo } from '../../bitbucket/model';
 import { Container } from '../../container';
+import { isSameOrInside } from '../../util/paths';
 import { Shell } from '../../util/shell';
 import { PRFileDiffQueryParams } from '../../views/pullrequest/diffViewHelper';
 import { PullRequestNodeDataProvider } from '../../views/pullRequestNodeDataProvider';
@@ -30,7 +31,9 @@ export class Backend {
 
         const result = Container.bitbucketContext
             .getBitbucketRepositories()
-            .find((repo) => editorUri.startsWith(repo.rootUri));
+            .filter((repo) => isSameOrInside(editorUri, repo.rootUri))
+            // the longest root wins, e.g. a submodule over its parent repository
+            .sort((a, b) => b.rootUri.length - a.rootUri.length)[0];
         if (!result) {
             throw new Error('Unable to find a Bitbucket repository');
         }

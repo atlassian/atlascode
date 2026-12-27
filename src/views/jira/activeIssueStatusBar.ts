@@ -1,5 +1,6 @@
 import { isMinimalIssue, MinimalIssueOrKeyAndSite } from '@atlassian-pi/jira-pi-common-models';
 import fs from 'fs';
+import path from 'path';
 import {
     commands,
     ConfigurationChangeEvent,
@@ -20,6 +21,7 @@ import { Container } from '../../container';
 import { getCachedIssue } from '../../jira/fetchIssue';
 import { issueForKey } from '../../jira/issueForKey';
 import { parseJiraIssueKeys } from '../../jira/issueKeyParser';
+import { isSameOrInside } from '../../util/paths';
 import { AuthStatusBar } from '../authStatusBar';
 import { PRFileDiffQueryParams } from '../pullrequest/diffViewHelper';
 import { PullRequestNodeDataProvider } from '../pullRequestNodeDataProvider';
@@ -119,14 +121,17 @@ export class JiraActiveIssueStatusBar implements Disposable {
             return branchName;
         }
 
-        const scm = Container.bitbucketContext?.getAllRepositoriesRaw().find((repo) => {
-            try {
-                const uriPath = fs.realpathSync(editor.document.uri.fsPath);
-                return uriPath.startsWith(repo.rootUri.fsPath);
-            } catch {
-                return false;
-            }
-        });
+        const scm = Container.bitbucketContext
+            ?.getAllRepositoriesRaw()
+            .filter((repo) => {
+                try {
+                    const uriPath = fs.realpathSync(editor.document.uri.fsPath);
+                    return isSameOrInside(uriPath, repo.rootUri.fsPath, path.sep);
+                } catch {
+                    return false;
+                }
+            })
+            .sort((a, b) => b.rootUri.fsPath.length - a.rootUri.fsPath.length)[0];
         return scm?.state.HEAD?.name;
     }
 

@@ -8,6 +8,7 @@ import { SimplifiedTodoIssueData } from '../../config/model';
 import { Container } from '../../container';
 import { Logger } from '../../logger';
 import { Features } from '../../util/featureFlags';
+import { isSameOrInside } from '../../util/paths';
 import { CommentData, CreateIssueAnalyticsData } from '../../webviews/createIssueWebview';
 import { buildSuggestionSettings, IssueSuggestionManager } from './issueSuggestionManager';
 
@@ -157,7 +158,7 @@ function bitbucketUrlsInRepo(wsRepo: WorkspaceRepo, fileUri: Uri, linesText: str
     }
     const rootPath = scm.rootUri.path;
     const filePath = fileUri.path;
-    if (!filePath.startsWith(scm.rootUri.path)) {
+    if (!isSameOrInside(filePath, scm.rootUri.path)) {
         return undefined;
     }
     const relativePath = filePath.replace(rootPath, '');
