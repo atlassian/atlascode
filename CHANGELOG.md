@@ -12,6 +12,7 @@
 
 ### Bug Fixes
 
+- When one repository folder's name starts with another's (such as `app` and `app-web`), Bitbucket links and the active Jira work item now use the repository that contains the file.
 - **Jira**: Imported filters follow changes to the saved filter in Jira. Choose **Make a local copy** when importing to keep an editable snapshot.
 - **Jira**: Refreshing a saved filter while rate limited keeps the last loaded results and explains when to retry.
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.
