@@ -1815,10 +1815,13 @@ export class JiraIssueWebview
                                 nonce: msg.nonce,
                             });
                         } catch (e: any) {
+                            const errorData = e?.response?.data;
                             const errorMessage =
-                                e?.response?.data?.errorMessages?.join(', ') || e?.response?.data?.errors
-                                    ? JSON.stringify(e?.response?.data?.errors)
-                                    : e?.message || 'Error sharing issue';
+                                [...(errorData?.errorMessages ?? []), ...Object.values(errorData?.errors ?? {})].join(
+                                    ', ',
+                                ) ||
+                                e?.message ||
+                                'Error sharing issue';
                             Logger.error(e, `Error sharing issue: ${errorMessage}`);
                             this.postMessage({
                                 type: 'error',

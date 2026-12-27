@@ -12,6 +12,7 @@
 
 ### Bug Fixes
 
+- **Jira**: When sharing a work item fails, show Jira's error message instead of raw JSON such as `{}`.
 - **Jira**: Imported filters follow changes to the saved filter in Jira. Choose **Make a local copy** when importing to keep an editable snapshot.
 - **Jira**: Refreshing a saved filter while rate limited keeps the last loaded results and explains when to retry.
 - **Jira**: Hover previews now use the full issue key when the project key contains underscores, such as `SDR_6-44`.

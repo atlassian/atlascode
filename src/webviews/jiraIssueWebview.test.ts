@@ -726,6 +726,35 @@ describe('JiraIssueWebview', () => {
     });
 
     describe('onMessageReceived', () => {
+        describe('shareIssue errors', () => {
+            it.each([
+                [{ errorMessages: ['No permission to notify.'], errors: {} }, 'No permission to notify.'],
+                [{ errorMessages: [], errors: { to: 'No recipients.' } }, 'No recipients.'],
+                [{ errorMessages: [], errors: {} }, 'Request failed'],
+            ])('shows the reason from %j', async (data, expected) => {
+                jiraIssueWebview['_issue'] = mockIssue as any;
+                jiraIssueWebview['_currentUser'] = emptyUser;
+                const postMessage = jest.spyOn(jiraIssueWebview as any, 'postMessage').mockResolvedValue(undefined);
+                (Container.clientManager.jiraClient as jest.Mock).mockRejectedValue(
+                    Object.assign(new Error('Request failed'), { response: { data } }),
+                );
+
+                await jiraIssueWebview['onMessageReceived']({
+                    action: 'shareIssue',
+                    site: mockSiteDetails,
+                    issueKey: 'TEST-123',
+                    shareData: { recipients: [], message: '' },
+                    nonce: 'nonce-1',
+                } as any);
+
+                expect(postMessage).toHaveBeenCalledWith({
+                    type: 'error',
+                    reason: `Error sharing issue: ${expected}`,
+                    nonce: 'nonce-1',
+                });
+            });
+        });
+
         beforeEach(() => {
             jiraIssueWebview['_issue'] = mockIssue;
             jiraIssueWebview['_editUIData'] = { ...mockEditUIData } as any;
