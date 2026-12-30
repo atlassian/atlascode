@@ -500,4 +500,17 @@ describe('NewIssueMonitor', () => {
             );
         });
     });
+
+    describe('the created filter with other JQL', () => {
+        it.each([
+            ['a = 1 OR b = 2', '(a = 1 OR b = 2) AND created > "T"'],
+            ['a = 1 or b = 2 ORDER BY key', '(a = 1 or b = 2) AND created > "T" ORDER BY key'],
+            ['ORDER BY updated DESC', 'created > "T" ORDER BY updated DESC'],
+            ['', 'created > "T"'],
+        ])('adds it to %j', (query, expected) => {
+            const monitor = new NewIssueMonitor(() => []);
+
+            expect((monitor as any).addCreatedTimeToQuery(query, 'T')).toBe(expected);
+        });
+    });
 });
