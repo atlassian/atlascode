@@ -148,6 +148,21 @@ describe('PipelinesMonitor', () => {
             expect(commands.executeCommand).toHaveBeenCalledWith(Commands.ShowPipeline, expect.any(Object));
         });
 
+        it('should notify about a change only once', async () => {
+            const build = (name: string) => [{ build_number: 1, state: { name }, target: {} }];
+            mockPipelineApi.getRecentActivity
+                .mockResolvedValueOnce(build('IN_PROGRESS'))
+                .mockResolvedValue(build('COMPLETED'));
+            (window.showInformationMessage as jest.Mock).mockResolvedValue(undefined);
+            jest.spyOn(monitor as any, 'composeMessage').mockReturnValue('changed');
+
+            await monitor.checkForNewActivity();
+            await monitor.checkForNewActivity();
+            await monitor.checkForNewActivity();
+
+            expect(window.showInformationMessage).toHaveBeenCalledTimes(1);
+        });
+
         it('should handle multiple pipeline changes', async () => {
             // Set up test data with multiple changes
             const previousPipelines: Pipeline[] = [

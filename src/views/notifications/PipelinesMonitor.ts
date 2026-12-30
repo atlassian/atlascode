@@ -42,6 +42,8 @@ export class PipelinesMonitor implements BitbucketActivityMonitor {
             const diffs = this.diffResults(previousResults, newResults).filter((p) =>
                 this.shouldDisplayTarget(p.target),
             );
+            // Remember these before showing the message, which stays open until the user answers it
+            this._previousResults[wsRepo.rootUri] = newResults;
 
             if (diffs.length > 0) {
                 const buttonText = diffs.length === 1 ? 'View' : 'View Pipeline Explorer';
@@ -74,8 +76,6 @@ export class PipelinesMonitor implements BitbucketActivityMonitor {
                 notificationBannerClickedEvent(NotificationBannerId, selection ?? '').then((event) => {
                     Container.analyticsClient.sendUIEvent(event);
                 });
-            } else {
-                this._previousResults[wsRepo.rootUri] = newResults;
             }
         }
     }
