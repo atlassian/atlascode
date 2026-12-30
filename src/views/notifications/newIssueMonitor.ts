@@ -21,18 +21,17 @@ export class NewIssueMonitor {
     }
 
     private addCreatedTimeToQuery(jqlQuery: string, ts: string): string {
-        let newQuery: string = jqlQuery;
-        const createBits = `AND created > "${ts}"`;
+        const orderByIndex = jqlQuery.toUpperCase().indexOf('ORDER BY');
+        const orderBy = orderByIndex > -1 ? ` ${jqlQuery.slice(orderByIndex)}` : '';
+        let clause = (orderByIndex > -1 ? jqlQuery.slice(0, orderByIndex) : jqlQuery).trim();
 
-        const orderByIndex: number = jqlQuery.toUpperCase().indexOf('ORDER BY');
-
-        if (orderByIndex > -1) {
-            newQuery = newQuery.slice(0, orderByIndex) + `${createBits} ` + newQuery.slice(orderByIndex);
-        } else {
-            newQuery = newQuery + ` ${createBits}`;
+        // AND binds tighter than OR, so the filter would only apply to the last alternative
+        if (/\bOR\b/i.test(clause)) {
+            clause = `(${clause})`;
         }
 
-        return newQuery;
+        const createBits = `created > "${ts}"`;
+        return `${clause ? `${clause} AND ${createBits}` : createBits}${orderBy}`;
     }
 
     async checkForNewIssues() {
