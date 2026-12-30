@@ -489,4 +489,27 @@ describe('BitbucketCheckoutHelper', () => {
             expect(result).toBe(false); // Should not find the repo
         });
     });
+
+    describe('repositories with similar names', () => {
+        it.each([
+            'https://bitbucket.org/testowner/testrepo-tools.git',
+            'git@bitbucket.org:othertestowner/testrepo.git',
+        ])('does not use testowner/testrepo for %s', async (repoUrl) => {
+            (window.showQuickPick as jest.Mock).mockResolvedValue(undefined);
+
+            await checkoutHelper.cloneRepository(repoUrl);
+
+            expect(window.showQuickPick).toHaveBeenCalled();
+        });
+
+        it.each([
+            'https://bitbucket.org/testowner/testrepo',
+            'https://bitbucket.org/testowner/testrepo/',
+            'git@bitbucket.org:testowner/testrepo.git',
+        ])('uses testowner/testrepo for %s', async (repoUrl) => {
+            await checkoutHelper.cloneRepository(repoUrl);
+
+            expect(window.showQuickPick).not.toHaveBeenCalled();
+        });
+    });
 });
