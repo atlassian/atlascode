@@ -163,7 +163,9 @@ export class BitbucketCheckoutHelper implements CheckoutHelper {
         return Container.bitbucketContext.getBitbucketCloudRepositories().find((wsRepo) => {
             const site = wsRepo.mainSiteRemote.site!;
             const fullName = `${site.ownerSlug}/${site.repoSlug}`;
-            return repoUrl.includes(fullName);
+            const path = repoUrl.replace(/\/+$/, '').replace(/\.git$/, '');
+            // The separator keeps `owner/repo` from matching `other-owner/repo`.
+            return path.endsWith(`/${fullName}`) || path.endsWith(`:${fullName}`);
         });
     }
 
