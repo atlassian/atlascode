@@ -37,22 +37,13 @@ export class OpenPullRequestUriHandler extends BasicUriHandler {
         }
     }
 
-    // TODO: this feels very sketchy. Redo in a follow-up using a proper URL parser and some regex?
     private parsePrUrl(url: string): { repoUrl: string; prId: number } {
-        const prIndex = url.indexOf('/pull-requests');
-        if (prIndex === -1) {
+        // The ID can be followed by a slash, `/diff`, the title, a query or a fragment
+        const match = url.match(/^(.*?)\/pull-requests\/(\d+)(?=$|[/?#])/);
+        if (!match) {
             throw new Error(`Cannot parse repository's URL: ${url}`);
         }
 
-        const repoUrl = url.slice(0, prIndex);
-        const prUrlPath = Uri.parse(url).path;
-        const prIdRaw = prUrlPath.slice(prUrlPath.lastIndexOf('/') + 1);
-
-        const prId = parseInt(prIdRaw);
-        if (isNaN(prId)) {
-            throw new Error(`Cannot parse repository's URL: ${url}`);
-        }
-
-        return { repoUrl, prId };
+        return { repoUrl: match[1], prId: parseInt(match[2], 10) };
     }
 }

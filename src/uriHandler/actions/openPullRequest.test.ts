@@ -50,4 +50,18 @@ describe('OpenPullRequestUriHandlerAction', () => {
         // This will actually fail with the current implementation:
         expect(window.showErrorMessage).toHaveBeenCalledWith('Error opening pull request (check log for details)');
     });
+
+    it.each(['/', '/diff', '/fix-the-thing', '?tab=files', '#comment-1'])(
+        'handle reads the pull request ID before a trailing %s',
+        async (suffix) => {
+            mockCheckoutHelper.pullRequest.mockResolvedValue(true);
+            const q = encodeURIComponent(`https://bitbucket.org/ws/pull-requests-bot/pull-requests/123${suffix}`);
+            await action.handle(Uri.parse(`vscode:openPullRequest?q=${q}`));
+
+            expect(mockCheckoutHelper.pullRequest).toHaveBeenCalledWith(
+                'https://bitbucket.org/ws/pull-requests-bot',
+                123,
+            );
+        },
+    );
 });
