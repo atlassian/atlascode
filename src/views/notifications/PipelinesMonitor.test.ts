@@ -92,6 +92,17 @@ describe('PipelinesMonitor', () => {
             expect(clientForSite).not.toHaveBeenCalled();
         });
 
+        it('should check the repositories after one without pipelines', async () => {
+            (clientForSite as jest.Mock).mockResolvedValueOnce({}).mockResolvedValue(mockBbApi);
+            mockPipelineApi.getRecentActivity.mockResolvedValue([]);
+            const noSite = { rootUri: 'no-site', mainSiteRemote: {} } as WorkspaceRepo;
+            monitor = new PipelinesMonitor([noSite, mockRepo, { ...mockRepo, rootUri: 'other' }]);
+
+            await monitor.checkForNewActivity();
+
+            expect(mockPipelineApi.getRecentActivity).toHaveBeenCalledTimes(1);
+        });
+
         it('should return early if pipelines is not available for the site', async () => {
             // Mock a Bitbucket server API response (no pipelines)
             (clientForSite as jest.Mock).mockResolvedValue({ pipelines: undefined });

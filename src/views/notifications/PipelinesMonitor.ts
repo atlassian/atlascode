@@ -30,12 +30,12 @@ export class PipelinesMonitor implements BitbucketActivityMonitor {
 
             const site = wsRepo.mainSiteRemote.site;
             if (!site) {
-                return;
+                continue;
             }
 
             const bbApi = await clientForSite(site);
             if (!bbApi.pipelines) {
-                return; //Bitbucket Server instances will not have pipelines
+                continue; //Bitbucket Server instances will not have pipelines
             }
 
             const newResults = await bbApi.pipelines.getRecentActivity(site);
